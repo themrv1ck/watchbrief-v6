@@ -24,7 +24,7 @@ except ImportError:  # pragma: no cover
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SINGLE_TEMPLATE = ROOT / "references" / "video_report_v5.html"
+SINGLE_TEMPLATE = ROOT / "references" / "video_report_v6.html"
 
 
 def esc(value: Any) -> str:

@@ -1,18 +1,16 @@
 ---
-name: watchbrief_v5
-description: WatchBefore v6 是视频内容理解与时间过滤工具，内部 skill id 保持 watchbrief_v5。生成中文内容报告；当用户明确要求照教程操作时，结合转写和画面证据，核对当前环境并继续执行与验收。
+name: watchbrief_v6
+description: WatchBefore v6 是视频内容理解与时间过滤工具。生成中文内容报告；当用户明确要求照教程操作时，结合转写和画面证据，核对当前环境并继续执行与验收。
 ---
 
-# WatchBefore
+# WatchBefore v6
 
 ## 这是什么
 
-- 外部可发现的 Skill 名称仍是 `watchbrief_v5`，显示名改为 `WatchBefore`。
-- 当前发布版本是 `v6`；`watchbrief_v5` 仅作为 skill id、目录和旧调用的兼容名；用户可见产品名使用 `WatchBefore`。
+- Skill 调用名为 `$watchbrief_v6`，显示名为 `WatchBefore v6`。
 - 旧入口 `v1deodownload` 已废弃，不再作为 WatchBefore 的回退入口或安装依赖。
 - 正式使用手册是 `USAGE_V6.md`，日常运行守则以该文件为准。
-- 默认运行入口是独立项目目录 `/Users/apple/Documents/New project/watchbrief_v5`。Hermes / Codex 调用 WatchBefore 时必须先进入这个目录再运行 `python3 scripts/watchbefore.py ...` 或兼容入口 `python3 scripts/cli.py ...`。
-- 旧目录 `/Users/apple/Documents/New project/v1deodownload/watchbrief_v5` 不再作为入口、同步源或依赖路径。
+- 默认运行入口是独立项目目录 `/Users/apple/Documents/New project/watchbrief_v6`。Hermes / Codex 调用 WatchBefore 时必须先进入这个目录再运行 `python3 scripts/watchbefore.py ...` 或兼容入口 `python3 scripts/cli.py ...`。
 
 ## 关键边界
 
@@ -22,7 +20,7 @@ description: WatchBefore v6 是视频内容理解与时间过滤工具，内部 
 - 默认单视频报告的最新呈现规范以 `templates/WATCHBEFORE_TEMPLATE_RULES.md`（2026-11-02 用户确认）为准：保留顶部主菜单与可见评分；左侧原摘要位置显示一段式“视频总结”；右侧依次为分数、评价标签和一句“省流”，内容在上方紧凑排列，评分 banner 外框与左侧等高；正文保留“视频到底讲了什么？”，节点后使用“视频主旨”；正文“值得补看”保留，四类参考项按需展开。确认稿存于 `templates/watchbefore-summary-approved.html`，生产 renderer 已于 2026-11-02 接入，并以 7 条真实列表报告完成结构与数据核验；详见最新模板规范中的验收记录。
 - 正式 CLI 每次运行都必须加载 `~/.watchbrief/preferences/seth.yaml`；画像缺失、schema 错误或文件损坏时直接停止，不允许生成未绑定画像的正式报告。
 - 默认单视频 HTML 不展示冗长的 `和我的观看习惯有什么关系？` 独立版块；画像判断属于报告信息索引，明确写出“可能喜欢”或“暂时无法判断”，并说明命中的历史观看时长和观看量，但不抢占正文首屏。
-- `references/video_report_v5.html` 与 `references/00watch_order_v5.html` 是字段占位模板源；真实默认展示由 renderer 按上述结构填充。
+- `references/video_report_v6.html` 与 `references/00watch_order_v6.html` 是字段占位模板源；真实默认展示由 renderer 按上述结构填充。
 
 ## 教程执行模式
 
@@ -59,7 +57,7 @@ description: WatchBefore v6 是视频内容理解与时间过滤工具，内部 
 显式启用命令：
 
 ```bash
-cd "/Users/apple/Documents/New project/watchbrief_v5"
+cd "/Users/apple/Documents/New project/watchbrief_v6"
 python3 scripts/watchbefore.py \
   --source-url '<video_url>' \
   --visual-analysis
@@ -70,7 +68,7 @@ python3 scripts/watchbefore.py \
 真实 review 走 Codex CLI 登录态，不强制 `OPENAI_API_KEY`。必须显式开启：
 
 ```bash
-cd "/Users/apple/Documents/New project/watchbrief_v5"
+cd "/Users/apple/Documents/New project/watchbrief_v6"
 
 python3 scripts/cli.py \
   --source-url '<video_url>' \
@@ -82,7 +80,7 @@ python3 scripts/cli.py \
 独立账号目录：
 
 ```bash
-cd "/Users/apple/Documents/New project/watchbrief_v5"
+cd "/Users/apple/Documents/New project/watchbrief_v6"
 
 python3 scripts/cli.py \
   --source-url '<video_url>' \
@@ -123,7 +121,7 @@ python3 scripts/cli.py \
 ## Oracle / Hermes 路由纪律
 
 - Oracle 收到 WatchBefore、视频内容导读、视频提炼、视频分析、视频总结、YouTube 视频内容提取类任务时，必须优先使用本 skill；不得先加载或执行通用 `youtube-content` transcript 路线。
-- 如果 `skill_view('watchbrief_v5')` 或同名 skill 加载出现歧义，必须停止并向 Seth 汇报“watchbrief_v5 skill collision”，不得改走 `youtube-content`、`fetch_transcript.py`、裸 `yt-dlp` 或浏览器乱试。
+- 如果 `skill_view('watchbrief_v6')` 或同名 skill 加载出现歧义，必须停止并向 Seth 汇报“watchbrief_v6 skill collision”，不得改走 `youtube-content`、`fetch_transcript.py`、裸 `yt-dlp` 或浏览器乱试。
 - 同一 YouTube URL 在同一用户请求/session 中，如果当前 WatchBefore manifest 已证明 `completed_count=0` 且原因是平台限制、登录验证、bot check 或字幕不可用，不得继续跑多条完整采集路径。必须引用最新 manifest 的路径、stage、reason_code，短答并说明需要的唯一解锁动作。
 - 用户重复发送同一 URL 时，除非用户明确说已经改变浏览器登录/验证状态或提供了 transcript/subtitle，否则不得重新运行 YouTube transcript API、`yt-dlp`、cookies、Safari 或 WatchBefore 全链路。
 - WatchBefore 不是通用下载器、播放器、录音器或临场抓取脚本集合。正式 pipeline 拿不到字幕/转写时，必须按 manifest 的 `stage` / `reason_code` 停止并报告；如需音频 fallback，只能通过 WatchBefore CLI 内置 `audio_downloader -> transcriber` 路径触发，不得自行打开视频播放并用系统音频、麦克风、BoomAudio、AVFoundation 或屏幕录制来替代采集。
@@ -159,7 +157,7 @@ B 站 `https://www.bilibili.com/list/ml...` 必须识别为列表，优先用 `y
 
 ### 同一 BV 的多 P / 多集视频
 
-- 合集总入口使用 `/Users/apple/Documents/New project/watchbrief_v5/templates/WATCHBEFORE_COLLECTION_RULES.md` 的连续阅读规则，不再重复套用单视频模板。执行本技能时，在各集完成后读取真实内容，撰写 `collection_summary`（全套总结、一句省流、连续分组及承接、合集主旨），放入 manifest 并重新渲染入口；不得只读标题作跨集归纳。单独 CLI 未提供该字段时仅自动切换为分集连续阅读，不能称作已生成跨集主线。单集评分统一放入分集索引，顺序不按评分变化。
+- 合集总入口使用 `/Users/apple/Documents/New project/watchbrief_v6/templates/WATCHBEFORE_COLLECTION_RULES.md` 的连续阅读规则，不再重复套用单视频模板。执行本技能时，在各集完成后读取真实内容，撰写 `collection_summary`（全套总结、一句省流、连续分组及承接、合集主旨），放入 manifest 并重新渲染入口；不得只读标题作跨集归纳。单独 CLI 未提供该字段时仅自动切换为分集连续阅读，不能称作已生成跨集主线。单集评分统一放入分集索引，顺序不按评分变化。
 
 - 裸 BV 链接的 `pages` 有多项时，默认展开全部分 P，按原始顺序生成列表页与每 P 报告；不要只分析第一集。
 - 显式 `p=N`、`page=N` 或 `cid=...` 只处理对应分 P，内部统一为 `?p=N`；`--no-playlist-expansion` 配合裸 BV 时只取 P1，配合显式集数时保留该集。

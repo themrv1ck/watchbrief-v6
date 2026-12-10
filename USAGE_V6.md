@@ -1,6 +1,6 @@
 # WatchBefore 正式使用手册 / 运行守则
 
-本文是 WatchBefore v6 的正式使用手册。它面向日常运行，不是开发说明。内部源码目录和 skill id 暂时仍保留 `watchbrief_v5`，用于兼容 Codex / Hermes 已验证链路。
+本文是 WatchBefore v6 的正式使用手册。它面向日常运行，不是开发说明。源码目录及 Codex / Hermes Skill ID 统一使用 `watchbrief_v6`。
 
 ## 1. WatchBefore 是什么
 
@@ -25,14 +25,14 @@ WatchBefore 是观看前的视频内容理解工具，不是单纯下载器，�
 推荐 CLI 入口：
 
 ```bash
-cd "/Users/apple/Documents/New project/watchbrief_v5"
+cd "/Users/apple/Documents/New project/watchbrief_v6"
 python3 scripts/watchbefore.py --source-url "<video_url>"
 ```
 
 正式运行会自动绑定 `~/.watchbrief/preferences/seth.yaml`，因此日常命令不再需要手动传画像参数：
 
 ```bash
-cd "/Users/apple/Documents/New project/watchbrief_v5"
+cd "/Users/apple/Documents/New project/watchbrief_v6"
 python3 scripts/watchbefore.py \
   --source-url "<video_url>"
 ```
@@ -44,7 +44,7 @@ python3 scripts/watchbefore.py \
 把历史观看事实升级为统一兴趣画像的命令：
 
 ```bash
-cd "/Users/apple/Documents/New project/watchbrief_v5"
+cd "/Users/apple/Documents/New project/watchbrief_v6"
 python3 scripts/preferences/build_content_profile.py \
   --events ~/.watchbrief/preferences/events.jsonl \
   --reports "/path/to/watchbefore/reports/**/*.json" \
@@ -141,7 +141,7 @@ codex-cli / account2 / gpt-5.5
 MiMo-VL 画面理解是可选证据层，默认按每条视频的转写内容自动判定；也可强制开启或关闭。它补足界面操作、图表和屏幕文字，不替代字幕/ASR、Qwen 提炼或 Codex 判断。具体线索阈值、30 分钟自动预算和无旁白限制见 [MiMo-VL 画面证据开启规则](docs/mimo-vl-activation-rules.md)。强制开启：
 
 ```bash
-cd "/Users/apple/Documents/New project/watchbrief_v5"
+cd "/Users/apple/Documents/New project/watchbrief_v6"
 python3 scripts/watchbefore.py \
   --source-url "<video_url>" \
   --visual-analysis
@@ -180,7 +180,7 @@ WebUI 的“高级设置 -> 模型与账号”提供自动、强制开启、关�
 WatchBefore 提供一个标准库实现的本地 WebUI，入口：
 
 ```bash
-cd "/Users/apple/Documents/New project/watchbrief_v5"
+cd "/Users/apple/Documents/New project/watchbrief_v6"
 python3 scripts/webui.py --host 127.0.0.1 --port 8765
 ```
 
@@ -370,10 +370,10 @@ board resolver 会统计：
 以下命令都在本机项目目录执行：
 
 ```bash
-cd "/Users/apple/Documents/New project/watchbrief_v5"
+cd "/Users/apple/Documents/New project/watchbrief_v6"
 ```
 
-Hermes / Codex 默认运行 WatchBefore v6 时也使用这个独立项目目录。旧目录 `/Users/apple/Documents/New project/v1deodownload/watchbrief_v5` 不再作为入口、同步源或依赖路径。
+Hermes / Codex 默认运行 WatchBefore v6 时也使用这个独立项目目录。
 
 ### 单视频
 
@@ -489,11 +489,11 @@ python3 scripts/cli.py \
 ## 14. 自检命令
 
 ```bash
-cd "/Users/apple/Documents/New project/watchbrief_v5"
+cd "/Users/apple/Documents/New project/watchbrief_v6"
 
 python3 -m unittest discover -s tests -p 'test_*.py'
 python3 scripts/check_watchbrief_skill.py --strict-install
-python3 /Users/apple/.hermes/shared/skills/watchbrief_v5/scripts/check_watchbrief_skill.py
+python3 /Users/apple/.hermes/shared/skills/watchbrief_v6/scripts/check_watchbrief_skill.py
 ```
 
 阶段二十 A 写入本手册时，最后已知验收状态：

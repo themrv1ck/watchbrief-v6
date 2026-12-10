@@ -118,8 +118,8 @@ def check_skill_frontmatter(skill_path: Path) -> tuple[str, bool]:
     if not skill_path.exists():
         return fail("SKILL.md missing")
     data = parse_frontmatter(skill_path)
-    if data.get("name") != "watchbrief_v5":
-        return fail("SKILL frontmatter missing name: watchbrief_v5")
+    if data.get("name") != "watchbrief_v6":
+        return fail("SKILL frontmatter missing name: watchbrief_v6")
     if not data.get("description"):
         return fail("SKILL frontmatter missing description")
     if "WatchBefore" not in data["description"]:
@@ -137,23 +137,23 @@ def check_agent_config(agent_path: Path) -> tuple[str, bool]:
         return fail("openai.yaml missing display_name")
     if not prompt:
         return fail("openai.yaml missing default_prompt")
-    if display.group(1).strip().strip('\"') != "WatchBefore":
-        return fail("display_name should be WatchBefore")
-    if "$watchbrief_v5" not in prompt.group(1):
-        return fail("default_prompt should mention $watchbrief_v5")
+    if display.group(1).strip().strip('\"') != "WatchBefore v6":
+        return fail("display_name should be WatchBefore v6")
+    if "$watchbrief_v6" not in prompt.group(1):
+        return fail("default_prompt should mention $watchbrief_v6")
     return ok("agents/openai.yaml valid")
 
 
 def check_required_paths() -> list[tuple[str, bool]]:
     paths = [
-        ("watchbrief_v5/README.md", BASE_DIR / "README.md"),
-        ("watchbrief_v5/ACKNOWLEDGEMENTS.md", BASE_DIR / "ACKNOWLEDGEMENTS.md"),
-        ("watchbrief_v5/CONTRACT_V6.md", BASE_DIR / "CONTRACT_V6.md"),
-        ("watchbrief_v5/USAGE_V6.md", BASE_DIR / "USAGE_V6.md"),
-        ("watchbrief_v5/RELEASE_NOTES_V6.md", BASE_DIR / "RELEASE_NOTES_V6.md"),
+        ("watchbrief_v6/README.md", BASE_DIR / "README.md"),
+        ("watchbrief_v6/ACKNOWLEDGEMENTS.md", BASE_DIR / "ACKNOWLEDGEMENTS.md"),
+        ("watchbrief_v6/CONTRACT_V6.md", BASE_DIR / "CONTRACT_V6.md"),
+        ("watchbrief_v6/USAGE_V6.md", BASE_DIR / "USAGE_V6.md"),
+        ("watchbrief_v6/RELEASE_NOTES_V6.md", BASE_DIR / "RELEASE_NOTES_V6.md"),
         ("references/tutorial-execution.md", BASE_DIR / "references" / "tutorial-execution.md"),
-        ("references/video_report_v5.html", BASE_DIR / "references" / "video_report_v5.html"),
-        ("references/00watch_order_v5.html", BASE_DIR / "references" / "00watch_order_v5.html"),
+        ("references/video_report_v6.html", BASE_DIR / "references" / "video_report_v6.html"),
+        ("references/00watch_order_v6.html", BASE_DIR / "references" / "00watch_order_v6.html"),
         ("schemas/single_video_report.schema.json", BASE_DIR / "schemas" / "single_video_report.schema.json"),
         ("schemas/watch_order.schema.json", BASE_DIR / "schemas" / "watch_order.schema.json"),
     ]
@@ -166,15 +166,15 @@ def check_required_paths() -> list[tuple[str, bool]]:
 
 def check_template_sources() -> list[tuple[str, bool]]:
     checks: list[tuple[str, bool]] = []
-    video_path = BASE_DIR / "references" / "video_report_v5.html"
-    watch_order_path = BASE_DIR / "references" / "00watch_order_v5.html"
+    video_path = BASE_DIR / "references" / "video_report_v6.html"
+    watch_order_path = BASE_DIR / "references" / "00watch_order_v6.html"
     if not video_path.exists() or not watch_order_path.exists():
         return [fail("template source check skipped because template file is missing")]
 
     video_text = video_path.read_text(encoding="utf-8")
     watch_order_text = watch_order_path.read_text(encoding="utf-8")
     if video_text == watch_order_text:
-        checks.append(fail("video_report_v5.html and 00watch_order_v5.html must not be identical"))
+        checks.append(fail("video_report_v6.html and 00watch_order_v6.html must not be identical"))
     else:
         checks.append(ok("video/watch-order template sources are distinct"))
 
@@ -245,21 +245,21 @@ def check_tests() -> list[tuple[str, bool]]:
 def check_discoverability(strict_install: bool) -> list[tuple[str, bool]]:
     checks = []
     watch_dirs = [
-        Path.home() / ".codex-accounts" / "accounts" / "default" / "codex-home" / "skills" / "watchbrief_v5",
-        Path.home() / ".codex" / "skills" / "watchbrief_v5",
-        Path.home() / ".hermes" / "shared" / "skills" / "watchbrief_v5",
+        Path.home() / ".codex-accounts" / "accounts" / "default" / "codex-home" / "skills" / "watchbrief_v6",
+        Path.home() / ".codex" / "skills" / "watchbrief_v6",
+        Path.home() / ".hermes" / "shared" / "skills" / "watchbrief_v6",
     ]
     existing = [path for path in watch_dirs if path.exists()]
     if existing:
-        checks.append(ok("codex installed watchbrief_v5: " + ", ".join(str(path) for path in existing)))
+        checks.append(ok("codex installed watchbrief_v6: " + ", ".join(str(path) for path in existing)))
         sync_files = [
             Path("SKILL.md"),
             Path("USAGE_V6.md"),
             Path("CONTRACT_V6.md"),
             Path("agents/openai.yaml"),
             Path("references/tutorial-execution.md"),
-            Path("references/video_report_v5.html"),
-            Path("references/00watch_order_v5.html"),
+            Path("references/video_report_v6.html"),
+            Path("references/00watch_order_v6.html"),
             Path("schemas/single_video_report.schema.json"),
             Path("schemas/watch_order.schema.json"),
             *(path.relative_to(BASE_DIR) for path in sorted((BASE_DIR / "scripts").rglob("*.py"))),
@@ -283,7 +283,7 @@ def check_discoverability(strict_install: bool) -> list[tuple[str, bool]]:
             else:
                 checks.append(ok(f"installed skill matches runtime source: {install_dir}"))
     elif strict_install:
-        checks.append(fail("watchbrief_v5 not installed under Codex skill paths"))
+        checks.append(fail("watchbrief_v6 not installed under Codex skill paths"))
     else:
         checks.append((f"WARN: not installed in Codex skill paths (expected one of {', '.join(str(path) for path in watch_dirs)})", True))
     return checks
@@ -292,7 +292,7 @@ def check_discoverability(strict_install: bool) -> list[tuple[str, bool]]:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Validate WatchBefore v6 folder integrity and check discoverability.")
     parser.add_argument("--json", action="store_true", help="output machine-readable JSON")
-    parser.add_argument("--strict-install", action="store_true", help="require ~/.codex/skills/watchbrief_v5 installed")
+    parser.add_argument("--strict-install", action="store_true", help="require ~/.codex/skills/watchbrief_v6 installed")
     args = parser.parse_args()
 
     checks: list[tuple[str, bool]] = []

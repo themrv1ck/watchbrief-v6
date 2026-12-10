@@ -8,7 +8,7 @@
 
 字段占位模板源继续保存在 `../references/`：
 
-- `../references/video_report_v5.html`
-- `../references/00watch_order_v5.html`
+- `../references/video_report_v6.html`
+- `../references/00watch_order_v6.html`
 
 生产 renderer 已于 2026-11-02 接入该规范，并以 7 条真实列表报告完成结构、来源覆盖率、顺序和入口文件核验。[验收记录](../outputs/watchbefore-playlist-validation-20261102.json)与浏览器视觉验收分开记录。

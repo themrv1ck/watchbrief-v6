@@ -205,7 +205,7 @@ def default_list_output_dir(task_name: str, *, parent: Path | None = None, stabl
 
 
 def default_diagnostic_output_dir(task_name: str) -> Path:
-    return Path(tempfile.mkdtemp(prefix=f"watchbrief_v5_{safe_slug(task_name, 'watch')}_"))
+    return Path(tempfile.mkdtemp(prefix=f"watchbrief_v6_{safe_slug(task_name, 'watch')}_"))
 
 
 def parse_source_file(source_file: Path) -> list[str]:
@@ -817,7 +817,7 @@ def main() -> int:
         if args.diagnostic_run:
             debug_dir = output_dir / "_debug"
         else:
-            temporary_debug_dir = Path(tempfile.mkdtemp(prefix="watchbrief_v5_debug_"))
+            temporary_debug_dir = Path(tempfile.mkdtemp(prefix="watchbrief_v6_debug_"))
             debug_dir = temporary_debug_dir
     work_dir = args.work_dir.expanduser() if args.work_dir else None
 

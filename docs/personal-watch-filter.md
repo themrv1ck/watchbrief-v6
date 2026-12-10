@@ -4,18 +4,16 @@
 
 产品名统一为 `WatchBefore`。它表示“看之前先理解内容”，不是替用户做最终观看决定。
 
-第一版不重命名现有仓库目录、不改稳定 pipeline、不新建数据库。先做浏览器行为采集和本地偏好文件，让 WatchBefore 用真实观看行为学习用户的观影策略。
+第一版先做浏览器行为采集和本地偏好文件，让 WatchBefore 用真实观看行为学习用户的观影策略。
 
 ## 命名边界
 
 | 名称 | 职责 |
 | --- | --- |
 | `WatchBefore` | 面向用户的观看前内容理解与个人时间过滤产品 |
-| `watchbrief_v5` | 现有内部 skill id / 源码目录 / 兼容入口 |
+| `watchbrief_v6` | Skill ID 和源码目录 |
 | `WatchTrace` | 浏览器插件，只采集观看行为，不做内容理解 |
 | `watch_profile` | 从行为和 WatchBefore 分析结果归纳出来的用户偏好文件 |
-
-不建议把现有 `watchbrief_v5` 目录立即整体改名。当前代码已经稳定承载视频采集、转写、提炼、评分和 HTML 输出，路径级改名会产生大量无业务收益的 churn。
 
 ## 第一版目标
 
@@ -251,7 +249,7 @@ tools/watchtrace/bilibili_watchtrace.user.js
 也可以不通过浏览器按钮，直接从本机浏览器登录态导出并生成 WatchBefore 偏好档案：
 
 ```bash
-cd "/Users/apple/Documents/New project/watchbrief_v5"
+cd "/Users/apple/Documents/New project/watchbrief_v6"
 python3 tools/watchtrace/export_bilibili_events.py --browser arc --output ~/.watchbrief/preferences/events.jsonl
 python3 scripts/preferences/build_profile.py --events ~/.watchbrief/preferences/events.jsonl --output ~/.watchbrief/preferences/seth.yaml
 ```
@@ -259,7 +257,7 @@ python3 scripts/preferences/build_profile.py --events ~/.watchbrief/preferences/
 本地测试命令：
 
 ```bash
-cd "/Users/apple/Documents/New project/watchbrief_v5"
+cd "/Users/apple/Documents/New project/watchbrief_v6"
 node tools/watchtrace/test_bilibili_watchtrace.js
 PYTHONPATH=tests python3 -m unittest tests/test_watchtrace_tampermonkey.py tests/test_watchtrace_exporter.py tests/test_watchbefore_profile.py
 python3 scripts/check_watchbrief_skill.py

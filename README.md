@@ -1,16 +1,16 @@
-# WatchBefore
+# WatchBefore v6
 
 WatchBefore 是“观看前”的视频内容理解与时间过滤工具。它先告诉你视频到底讲什么、内容信息密度和证据质量如何、如果要补原片应先看哪里；是否值得花时间看，由你基于报告和个人偏好决定。
 
 当前版本：**v6**。正式使用手册见 [USAGE_V6.md](USAGE_V6.md)。日常运行、输出目录、登录态、模型和平台规则以该文件为准。
 
-## 命名与兼容
+## 项目名称与入口
 
-- 产品显示名：`WatchBefore`
+- 产品显示名：`WatchBefore v6`
 - 推荐命令入口：`python3 scripts/watchbefore.py ...`
-- 兼容调用名：`$watchbrief_v5`
+- Skill 调用名：`$watchbrief_v6`
 - 旧入口 `$v1deodownload` 已废弃，不再作为 WatchBefore 的回退入口或安装依赖。
-- `watchbrief_v5` 仍是当前内部 skill id 和源码目录；Hermes / Codex 副本只作为运行副本。不要为了改名打断稳定 pipeline。
+- 源码目录：`watchbrief_v6`。GitHub 仓库：[watchbrief-v6](https://github.com/themrv1ck/watchbrief-v6)。
 
 ## 看完教程后帮用户操作
 
@@ -21,15 +21,15 @@ WatchBefore 是“观看前”的视频内容理解与时间过滤工具。它�
 Hermes / Codex 默认运行入口是独立项目目录：
 
 ```bash
-cd "/Users/apple/Documents/New project/watchbrief_v5"
+cd "/Users/apple/Documents/New project/watchbrief_v6"
 ```
 
-以下命令都默认在这个目录执行。旧目录 `/Users/apple/Documents/New project/v1deodownload/watchbrief_v5` 不再作为入口、同步源或依赖路径。
+以下命令都默认在这个目录执行。
 
 ### 0) 本地 WebUI
 
 ```bash
-cd "/Users/apple/Documents/New project/watchbrief_v5"
+cd "/Users/apple/Documents/New project/watchbrief_v6"
 python3 scripts/webui.py --host 127.0.0.1 --port 8765
 ```
 
@@ -52,7 +52,7 @@ WebUI 面向从 GitHub 下载后独立使用的用户，不要求 Hermes / OpenC
 下面命令只验证 pipeline、validator 和 renderer，内容来自固定 golden JSON，不能用于判断真实视频。正式报告必须使用后面的真实 review 命令。
 
 ```bash
-cd "/Users/apple/Documents/New project/watchbrief_v5"
+cd "/Users/apple/Documents/New project/watchbrief_v6"
 
 python3 scripts/cli.py \
   --source-url "https://example.com/your-video" \
@@ -72,7 +72,7 @@ python3 scripts/watchbefore.py \
 ### 2) URL 文件（多条）
 
 ```bash
-cd "/Users/apple/Documents/New project/watchbrief_v5"
+cd "/Users/apple/Documents/New project/watchbrief_v6"
 
 python3 scripts/cli.py \
   --source-file /path/to/urls.txt \
@@ -84,11 +84,11 @@ python3 scripts/cli.py \
 ### 3) 列表 URL（支持平台列表解析）
 
 ```bash
-cd "/Users/apple/Documents/New project/watchbrief_v5"
+cd "/Users/apple/Documents/New project/watchbrief_v6"
 
 python3 scripts/cli.py \
   --source-url "https://www.bilibili.com/..." \
-  --mock-review-response watchbrief_v5/golden/sample_payload_heartflow.json
+  --mock-review-response golden/sample_payload_heartflow.json
 ```
 
 如果平台解析结果是列表，会自动创建一个列表交付文件夹；未显式传 `--output-dir` 时放在 Desktop，显式传 `--output-dir` 时放在该父目录下。`00-watch-order.html` 和每条视频 HTML 必须直接位于播放列表标题文件夹内。
@@ -209,7 +209,7 @@ WebUI 的“推荐转写器”会先检测本机 MiMo runtime：可用时保持 
 纯转写看不到界面操作、图表和屏幕文字。WatchBefore 默认按每条视频转写中的画面依赖线索[自动判定](docs/mimo-vl-activation-rules.md)是否启用 MiMo-VL；也可显式强制开启。当前流程先检查字幕/转写覆盖率，再分析画面；完全无旁白或低覆盖率视频不能仅靠 MiMo-VL 生成正式报告：
 
 ```bash
-cd "/Users/apple/Documents/New project/watchbrief_v5"
+cd "/Users/apple/Documents/New project/watchbrief_v6"
 
 python3 scripts/watchbefore.py \
   --source-url "<video_url>" \
@@ -379,7 +379,7 @@ python3 scripts/cli.py \
 ```bash
 python3 scripts/cli.py \
   --source-file /path/to/bilibili_urls.txt \
-  --mock-review-response watchbrief_v5/golden/sample_payload_heartflow.json \
+  --mock-review-response golden/sample_payload_heartflow.json \
   --cookies-file /path/to/cookies.txt
 ```
 
@@ -508,15 +508,15 @@ python3 -m unittest discover -s tests -p 'test_*.py'
 
 ```bash
 mkdir -p ~/.codex/skills
-rsync -a watchbrief_v5/ /Users/apple/.codex-accounts/accounts/default/codex-home/skills/watchbrief_v5/
+rsync -a --exclude .git --exclude .venv --exclude outputs --exclude work --exclude rollback ./ ~/.codex/skills/watchbrief_v6/
 python3 scripts/check_watchbrief_skill.py --strict-install
 ```
 
-`watchbrief_v5` 是当前唯一入口；旧 `v1deodownload` 不再作为 strict install 条件或运行回退。
+`$watchbrief_v6` 是当前 Skill 调用名；旧 `v1deodownload` 不再作为 strict install 条件或运行回退。
 
 ## 说明
 
-V5 与 V4 同步输出约束：
+v6 报告输出约束：
 - 不改合同（`CONTRACT_V6.md`）与字段职责。
 - 不改模板结构与视觉骨架。
 - 不改 analyzer / validator / schema 的核心逻辑（已固定）。

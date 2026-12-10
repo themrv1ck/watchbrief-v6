@@ -12,11 +12,11 @@ from scripts.resolver import resolve_url
 from scripts.subtitle_fetcher import fetch_platform_subtitles
 
 
-RUN_REAL = os.environ.get("WATCHBRIEF_V5_RUN_REAL_SMOKE") == "1"
-REAL_URL = os.environ.get("WATCHBRIEF_V5_REAL_SMOKE_URL", "https://www.youtube.com/watch?v=BaW_jenozKc")
+RUN_REAL = os.environ.get("WATCHBRIEF_V6_RUN_REAL_SMOKE") == "1"
+REAL_URL = os.environ.get("WATCHBRIEF_V6_REAL_SMOKE_URL", "https://www.youtube.com/watch?v=BaW_jenozKc")
 
 
-@unittest.skipUnless(RUN_REAL, "set WATCHBRIEF_V5_RUN_REAL_SMOKE=1 to run real acquisition smoke tests")
+@unittest.skipUnless(RUN_REAL, "set WATCHBRIEF_V6_RUN_REAL_SMOKE=1 to run real acquisition smoke tests")
 class RealAcquisitionSmokeTest(unittest.TestCase):
     def setUp(self) -> None:
         if shutil.which("yt-dlp") is None:

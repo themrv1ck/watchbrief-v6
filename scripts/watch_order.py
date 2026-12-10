@@ -24,7 +24,7 @@ except ImportError:  # pragma: no cover
 
 
 ROOT = Path(__file__).resolve().parents[1]
-V4_WATCH_ORDER_TEMPLATE = ROOT / "references" / "00watch_order_v5.html"
+V4_WATCH_ORDER_TEMPLATE = ROOT / "references" / "00watch_order_v6.html"
 
 BAND_DISPLAY_LABELS = {
     "strong": "建议完整看完",

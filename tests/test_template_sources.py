@@ -7,8 +7,8 @@ from helpers import ROOT
 
 class TemplateSourceTest(unittest.TestCase):
     def setUp(self) -> None:
-        self.video_template = (ROOT / "references" / "video_report_v5.html").read_text(encoding="utf-8")
-        self.watch_order_template = (ROOT / "references" / "00watch_order_v5.html").read_text(encoding="utf-8")
+        self.video_template = (ROOT / "references" / "video_report_v6.html").read_text(encoding="utf-8")
+        self.watch_order_template = (ROOT / "references" / "00watch_order_v6.html").read_text(encoding="utf-8")
 
     def test_video_and_watch_order_templates_are_distinct_sources(self) -> None:
         self.assertNotEqual(self.video_template, self.watch_order_template)

@@ -18,7 +18,7 @@ class AcquisitionTranscriberTest(unittest.TestCase):
     def test_mlx_audio_candidates_use_mimo_runtime_before_system_python(self) -> None:
         candidates = transcriber.mlx_audio_python_candidates()
         project_venv_python = ROOT / ".venv-mlx" / "bin" / "python"
-        canonical_venv_python = Path("/Users/apple/Documents/New project/watchbrief_v5/.venv-mlx/bin/python")
+        canonical_venv_python = Path("/Users/apple/Documents/New project/watchbrief_v6/.venv-mlx/bin/python")
         mimo_venv_python = Path("/Users/apple/Documents/MiMo-V2.5-ASR-MLX/.venv/bin/python")
 
         self.assertIn(mimo_venv_python, candidates)

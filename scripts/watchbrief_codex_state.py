@@ -9,7 +9,7 @@ from typing import Any
 
 DEFAULT_WATCHBRIEF_CODEX_HOME_ROOT = "~/.watchbrief_codex"
 DEFAULT_WATCHBRIEF_CODEX_ACCOUNT = "account2"
-DEFAULT_WATCHBRIEF_PROJECT_ROOT = "/Users/apple/Documents/New project/watchbrief_v5"
+DEFAULT_WATCHBRIEF_PROJECT_ROOT = "/Users/apple/Documents/New project/watchbrief_v6"
 
 
 def real_user_home() -> Path:

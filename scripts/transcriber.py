@@ -24,7 +24,7 @@ except ImportError:  # pragma: no cover
 SUPPORTED_TRANSCRIBERS = ("auto", "mlx_audio", "whisper")
 MLX_AUDIO_CHUNK_SECONDS = 90
 DEFAULT_WHISPER_MODEL = "base"
-DEFAULT_PROJECT_ROOT = Path("/Users/apple/Documents/New project/watchbrief_v5")
+DEFAULT_PROJECT_ROOT = Path("/Users/apple/Documents/New project/watchbrief_v6")
 DEFAULT_MIMO_MLX_ROOT = Path(os.environ.get("WATCHBRIEF_MIMO_MLX_ROOT", "/Users/apple/Documents/MiMo-V2.5-ASR-MLX")).expanduser()
 DEFAULT_MLX_AUDIO_MODEL = os.environ.get("WATCHBRIEF_MLX_AUDIO_MODEL", str(DEFAULT_MIMO_MLX_ROOT / "models" / "MiMo-V2.5-ASR-MLX"))
 DEFAULT_MLX_AUDIO_TOKENIZER_DIR = os.environ.get(

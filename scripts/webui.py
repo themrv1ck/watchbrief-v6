@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local WebUI for WatchBefore V5.
+"""Local WebUI for WatchBefore v6.
 
 The server is standard-library only. It builds safe CLI commands and keeps the
 pipeline contract in scripts/cli.py as the single execution path.
@@ -1305,13 +1305,13 @@ def render_index_html() -> str:
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>WatchBefore WebUI</title>
+  <title>WatchBefore v6 WebUI</title>
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
   <div class="app-shell">
     <aside class="sidebar">
-      <div class="brand"><span class="brand-mark">WB</span><div><strong>WatchBefore</strong><small>local report UI</small></div></div>
+      <div class="brand"><span class="brand-mark">WB</span><div><strong>WatchBefore v6</strong><small>local report UI</small></div></div>
       <nav>
         <button class="nav-item active" data-view="welcome"><span>01</span>欢迎说明</button>
         <button class="nav-item" data-view="run"><span>02</span>新建任务</button>
@@ -2407,7 +2407,7 @@ dd{margin:0;font-size:13px;line-height:1.45;overflow-wrap:anywhere}
 
 APP_JS = r"""
 const $ = (s) => document.querySelector(s);
-const PROJECT_ROOT_JS = '/Users/apple/Documents/New project/watchbrief_v5';
+const PROJECT_ROOT_JS = '/Users/apple/Documents/New project/watchbrief_v6';
 const toast = (msg) => { $('#toast').textContent = msg; };
 let LAST_STATUS = null;
 let TASK_REFRESH_TIMER = null;

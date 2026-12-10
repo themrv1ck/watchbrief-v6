@@ -4,7 +4,7 @@ Formal usage and runbook rules are documented in `USAGE_V6.md`.
 
 ## Product Positioning
 
-WatchBefore v6 generates validated Chinese video reports. The internal skill and directory names retain `watchbrief_v5` for compatibility, while new payloads use `watchbrief_v6`.
+WatchBefore v6 generates validated Chinese video reports. The skill ID, project directory, and new report payloads use `watchbrief_v6`.
 
 When the user explicitly asks to follow a tutorial, the skill continues from video evidence into authorized real-world operation and verifies the requested end state. See `references/tutorial-execution.md`. A report alone does not authorize any mutation.
 
@@ -178,7 +178,7 @@ Bilibili resolver rules:
 
 Current behavior:
 
-- The canonical WatchBefore v6 project root is `/Users/apple/Documents/New project/watchbrief_v5`; Hermes and Codex default runs invoke `python3 scripts/watchbefore.py ...` from that directory. `scripts/cli.py` remains a compatible entrypoint.
+- The canonical WatchBefore v6 project root is `/Users/apple/Documents/New project/watchbrief_v6`; Hermes and Codex default runs invoke `python3 scripts/watchbefore.py ...` from that directory. `scripts/cli.py` remains a compatible entrypoint.
 - `--transcriber auto` is the default.
 - `auto` means MiMo MLX through `/Users/apple/Documents/MiMo-V2.5-ASR-MLX/models/MiMo-V2.5-ASR-MLX`.
 - Whisper is allowed only when the user explicitly passes `--transcriber whisper`, or explicitly passes `--allow-whisper-fallback` and MiMo MLX is unavailable or fails.
@@ -301,7 +301,7 @@ Forbidden:
 - pipeline order changes
 - cleanup rule changes
 
-The renderer must never receive raw model output. Raw model text must first parse as JSON, then pass the single-video schema, then pass the V5 validator. If `final_conclusion`, `tag`, `topic`, `watch_segments`, or `only_one_segment` violates the V5 contract, the live review fails instead of falling back in renderer.
+The renderer must never receive raw model output. Raw model text must first parse as JSON, then pass the single-video schema, then pass the report validator. If `final_conclusion`, `tag`, `topic`, `watch_segments`, or `only_one_segment` violates the V5 contract, the live review fails instead of falling back in renderer.
 
 ## Phase 10 Boundary
 

@@ -45,7 +45,7 @@
 ## 六、当前可执行入口
 
 ```bash
-cd "/Users/apple/Documents/New project/watchbrief_v5"
+cd "/Users/apple/Documents/New project/watchbrief_v6"
 python3 scripts/watchbefore.py --source-url '<video_url>'
 ```
 

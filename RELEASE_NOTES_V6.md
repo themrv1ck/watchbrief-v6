@@ -7,7 +7,7 @@
 - 统一兴趣画像从真实观看历史与已分析的视频内容建立；只把实际观看秒数大于零的记录作为兴趣证据。
 - MiMo-VL 画面分析支持逐条自动判定，也可显式开启或关闭；转写质量门槛先于画面分析。
 - B 站多 P 和小红书 board 进入各自的逐条处理链；WebUI 增加模型、转写、输出和诊断配置。
-- 新报告写入 `watchbrief_version=watchbrief_v6`；skill id、源码目录和旧命令入口仍保留 `watchbrief_v5` 兼容名。
+- 新报告写入 `watchbrief_version=watchbrief_v6`。Skill ID 和源码目录统一为 `watchbrief_v6`，GitHub 仓库为 `watchbrief-v6`。
 
 ## 支持平台
 

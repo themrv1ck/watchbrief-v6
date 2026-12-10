@@ -1,5 +1,9 @@
 # 工作日志
 
+### 2026-12-11 · WatchBefore v6 项目改名
+
+- 源码目录和 Skill ID 统一为 `watchbrief_v6`，GitHub 仓库名为 `watchbrief-v6`。
+
 ### 06:39 CST · WatchBrief content-guide semantics / X.PIN report correction
 
 - 背景：复查 B 站视频《我主动走进楚门的世界生活了7天，结果完全不想出来【X.PIN】》时发现，旧报告虽然能给分和推荐片段，但首屏没有足够直观地告诉用户“视频主要讲什么、这个像手表的东西是什么、通过什么路径达到什么效果”；片段选择也过度偏向高信息密度的后段隐私/部署，而不是理解入口。

@@ -14,7 +14,7 @@ class WebUITest(unittest.TestCase):
     def test_static_shell_exposes_customization_sections(self) -> None:
         html = webui.render_index_html()
 
-        self.assertIn("WatchBefore WebUI", html)
+        self.assertIn("<title>WatchBefore v6 WebUI</title>", html)
         self.assertIn("LOCAL-FIRST VIDEO REPORT", html)
         self.assertIn("普通用户模式：贴链接就能开始", html)
         self.assertNotIn("普通用户只看这里", html)
