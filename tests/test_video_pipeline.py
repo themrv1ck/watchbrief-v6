@@ -5,6 +5,7 @@ import json
 import shutil
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -804,12 +805,13 @@ class VideoPipelineTest(unittest.TestCase):
             self.assertEqual(request["report_target"], "knowledge_notes")
             self.assertIn("target_sections", payload)
 
-    def test_preference_profile_metadata_is_written_to_review_request(self) -> None:
+    @mock.patch("scripts.preference_profile.classify_topics", return_value=[1])
+    def test_preference_profile_metadata_is_written_to_review_request(self, _classify) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             output_dir = Path(temp_dir)
             preference_profile = {
-                "path": "/Users/apple/.watchbrief/preferences/seth.yaml",
-                "schema_version": "watchbefore.profile.v2",
+                "path": str(output_dir / "seth.yaml"),
+                "schema_version": "watchbefore.profile.v3",
                 "sha256": "a" * 64,
                 "bytes": 1234,
                 "interest_profile": {
@@ -819,9 +821,9 @@ class VideoPipelineTest(unittest.TestCase):
                         "description": "关注心流和任务设计。",
                         "subtopics": ["心流", "任务设计"],
                         "keywords": ["心流", "任务设计", "专注"],
-                        "confidence": "high",
-                        "evidence_count": 8,
-                        "evidence_ids": ["r001", "r002"],
+                        "video_count": 8,
+                        "watched_seconds": 21600,
+                        "weighted_watch_seconds": 21600,
                     }],
                     "content_preferences": [],
                 },
@@ -845,20 +847,20 @@ class VideoPipelineTest(unittest.TestCase):
             request = json.loads((item_dir / "review_request.json").read_text(encoding="utf-8"))
             item_manifest = json.loads(Path(manifest["items"][0]["item_manifest_path"]).read_text(encoding="utf-8"))
             self.assertEqual(request["preference_profile"], {
-                "path": "/Users/apple/.watchbrief/preferences/seth.yaml",
-                "schema_version": "watchbefore.profile.v2",
+                "path": str(output_dir / "seth.yaml"),
+                "schema_version": "watchbefore.profile.v3",
                 "sha256": "a" * 64,
                 "bytes": 1234,
             })
             self.assertNotIn("must not be copied", json.dumps(request, ensure_ascii=False))
-            self.assertEqual(request["stability_metadata"]["preference_profile_schema_version"], "watchbefore.profile.v2")
+            self.assertEqual(request["stability_metadata"]["preference_profile_schema_version"], "watchbefore.profile.v3")
             self.assertEqual(request["stability_metadata"]["preference_profile_sha256"], "a" * 64)
             review_steps = [step for step in item_manifest["steps"] if step["step"] == "codex_review_request"]
-            self.assertEqual(review_steps[0]["preference_profile_schema_version"], "watchbefore.profile.v2")
+            self.assertEqual(review_steps[0]["preference_profile_schema_version"], "watchbefore.profile.v3")
             self.assertEqual(review_steps[0]["preference_profile_sha256"], "a" * 64)
             payload = json.loads(Path(manifest["items"][0]["payload_path"]).read_text(encoding="utf-8"))
             self.assertEqual(payload["personal_relevance"]["match_level"], "interest_domain_match")
-            self.assertEqual(payload["structured_assessment"]["话题兴趣"], 8.5)
+            self.assertEqual(payload["structured_assessment"]["话题兴趣"], 6.8)
             self.assertIn("个人效率与认知表现", payload["personal_relevance"]["summary"])
             self.assertNotIn("must not be copied", json.dumps(payload, ensure_ascii=False))
 
@@ -2966,13 +2968,14 @@ class VideoPipelineTest(unittest.TestCase):
             review_steps = [step for step in item_manifest["steps"] if step["step"] == "codex_review"]
             self.assertEqual(review_steps[-1]["status"], "skipped")
 
-    def test_report_cache_stores_content_before_personalization(self) -> None:
+    @mock.patch("scripts.preference_profile.classify_topics", return_value=[1])
+    def test_report_cache_stores_content_before_personalization(self, _classify) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
             cache_dir = root / "cache"
             options = report_cache_review_options(cache_dir)
             options["preference_profile"] = {
-                "schema_version": "watchbefore.profile.v2",
+                "schema_version": "watchbefore.profile.v3",
                 "sha256": "a" * 64,
                 "interest_profile": {
                     "status": "ready",
@@ -2981,9 +2984,9 @@ class VideoPipelineTest(unittest.TestCase):
                         "description": "关注心流和任务设计。",
                         "subtopics": ["心流", "任务设计"],
                         "keywords": ["心流", "任务设计", "专注"],
-                        "confidence": "high",
-                        "evidence_count": 8,
-                        "evidence_ids": ["r001", "r002"],
+                        "video_count": 8,
+                        "watched_seconds": 21600,
+                        "weighted_watch_seconds": 21600,
                     }],
                     "content_preferences": [],
                 },
@@ -3112,7 +3115,7 @@ class VideoPipelineTest(unittest.TestCase):
             fixture_material()["segments"],
         ))
         first = copy.deepcopy(request)
-        first["stability_metadata"]["preference_profile_schema_version"] = "watchbefore.profile.v2"
+        first["stability_metadata"]["preference_profile_schema_version"] = "watchbefore.profile.v3"
         first["stability_metadata"]["preference_profile_sha256"] = "a" * 64
         second = copy.deepcopy(first)
         second["stability_metadata"]["preference_profile_sha256"] = "b" * 64

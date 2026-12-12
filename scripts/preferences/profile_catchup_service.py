@@ -1,209 +1,210 @@
 #!/usr/bin/env python3
-"""Persistent, auditable catch-up runner for the WatchBefore interest profile."""
+"""Refresh seth.yaml as WatchTrace events and source transcripts arrive."""
 
 from __future__ import annotations
 
 import argparse
-import hashlib
+import hmac
 import json
-import os
-import shutil
-import subprocess
+import math
+import re
+import secrets
 import sys
-import tempfile
+import threading
 import time
-import urllib.request
-from http.cookiejar import MozillaCookieJar
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-
 ROOT = Path(__file__).resolve().parents[2]
-HOME = Path.home()
-PREFERENCES = HOME / ".watchbrief" / "preferences"
-EVENTS = PREFERENCES / "events.jsonl"
-FORMAL_PROFILE = PREFERENCES / "seth.yaml"
-RUN_ROOT = HOME / ".watchbrief" / "profile-learning-weekly" / "profile-catchup-service"
-REPORT_ROOTS = (
-    ROOT / "outputs" / "history-audio-profile-20260730",
-    HOME / ".watchbrief" / "profile-learning-weekly",
-)
-MODEL = "qwen3-30b-a3b-instruct-2507-mlx"
-TARGET_COVERAGE = 0.7
+if not __package__:
+    sys.path.insert(0, str(ROOT))
+
+from scripts.analyzer.local_extract import LocalQwenError
+from scripts.preferences.build_content_profile import DEFAULT_ARCHIVES, DEFAULT_OUTPUT, build_content_profile
+from scripts.preferences.watch_events import DEFAULT_EVENTS, EVENT_SCHEMA_VERSION, atomic_write, event_time, store_events
+
+RUN_ROOT = Path.home() / ".watchbrief" / "profile-learning-weekly" / "profile-catchup-service"
+WATCHTRACE_PORT = 17862
+WATCHTRACE_PATH = "/watchtrace/events"
+PAIRING_PATH = "/watchtrace/pair"
+PAIRING_WINDOW_SECONDS = 120
+MAX_REQUEST_BYTES = 16_384
+RETRY_SECONDS = 300
 
 
-def atomic_json(path: Path, value: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(path.suffix + ".tmp")
-    temporary.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    os.replace(temporary, path)
+def normalize_playback_event(raw: Any) -> dict[str, Any]:
+    if not isinstance(raw, dict) or raw.get("schema_version") != EVENT_SCHEMA_VERSION or raw.get("source") != "history":
+        raise ValueError("expected a WatchTrace playback event")
+    bvid = str(raw.get("video_id") or "")
+    if raw.get("platform") != "bilibili" or not re.fullmatch(r"(?:BV[A-Za-z0-9]{10}|av[0-9]+)", bvid):
+        raise ValueError("invalid Bilibili video ID")
+    event_id = str(raw.get("event_id") or "")
+    if not re.fullmatch(r"[A-Za-z0-9-]{12,80}", event_id):
+        raise ValueError("invalid WatchTrace playback event ID")
+    watched_at = event_time(raw.get("watched_at"))
+    title = " ".join(str(raw.get("title") or "").split())
+    if not watched_at or not title or len(title) > 500:
+        raise ValueError("missing WatchTrace viewing time or video title")
+    duration, seconds, ratio = (raw.get(key) for key in ("duration_seconds", "watched_seconds", "watch_ratio"))
+    if not all(type(value) in (int, float) and math.isfinite(value) for value in (duration, seconds, ratio)):
+        raise ValueError("invalid playback measurement")
+    if not 0 < seconds <= duration <= 86_400 or not 0 <= ratio <= 1:
+        raise ValueError("playback measurement out of range")
+    return {
+        "schema_version": EVENT_SCHEMA_VERSION,
+        "platform": "bilibili",
+        "source": "history",
+        "event_id": event_id,
+        "video_id": bvid,
+        "bvid": bvid,
+        "url": f"https://www.bilibili.com/video/{bvid}",
+        "title": title,
+        "channel": " ".join(str(raw.get("channel") or "").split())[:200],
+        "duration_seconds": duration,
+        "watched_seconds": seconds,
+        "watch_ratio": ratio,
+        "watched_at": watched_at.isoformat(),
+    }
 
 
-def sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest() if path.exists() else ""
+def start_receiver(events: Path, token_path: Path, port: int) -> ThreadingHTTPServer:
+    if not token_path.exists():
+        atomic_write(token_path, secrets.token_urlsafe(32) + "\n")
+    token = token_path.read_text(encoding="utf-8").strip().encode("ascii")
+    if not token:
+        raise ValueError("WatchTrace pairing token is empty")
 
-
-def cleanup_work(root: Path) -> None:
-    """Remove transient audio and per-item pipeline caches, retaining audit logs."""
-    for work_dir in root.rglob("_work"):
-        if work_dir.is_dir():
-            shutil.rmtree(work_dir, ignore_errors=True)
-
-
-def run(command: list[str], *, log_path: Path | None = None, allow_failure: bool = False) -> int:
-    if log_path:
-        with log_path.open("a", encoding="utf-8") as log:
-            result = subprocess.run(command, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, text=True)
-    else:
-        result = subprocess.run(command, cwd=ROOT, text=True, capture_output=True)
-    if result.returncode and not allow_failure:
-        raise RuntimeError(f"command failed with exit code {result.returncode}: {command[0]}")
-    return result.returncode
-
-
-def qwen_probe() -> bool:
-    request = urllib.request.Request(
-        "http://127.0.0.1:1234/v1/chat/completions",
-        data=json.dumps({"model": MODEL, "messages": [{"role": "user", "content": "仅回复 OK"}], "temperature": 0}).encode(),
-        headers={"Content-Type": "application/json"},
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=60) as response:
-            payload = json.loads(response.read().decode())
-        return bool(payload.get("choices"))
-    except Exception:
-        return False
-
-
-def ensure_qwen(log_path: Path) -> None:
-    if qwen_probe():
-        return
-    run(["lms", "load", MODEL, "--identifier", MODEL, "--ttl", "86400", "-y"], log_path=log_path)
-    run(["lms", "server", "start", "--port", "1234", "--bind", "127.0.0.1"], log_path=log_path)
-    if not qwen_probe():
-        raise RuntimeError("local Qwen health probe failed after load")
-
-
-def export_arc_cookie_file() -> tuple[Path, Path]:
-    """Create a 0600 Netscape cookie file without exposing its contents."""
-    import browser_cookie3  # type: ignore
-
-    directory = Path(tempfile.mkdtemp(prefix="watchbefore-profile-arc."))
-    output = directory / "arc-cookies.txt"
-    source = browser_cookie3.arc(domain_name="bilibili.com")
-    cookies = [item for item in source if str(getattr(item, "name", "") or "") and str(getattr(item, "value", "") or "")]
-    if not cookies:
-        shutil.rmtree(directory, ignore_errors=True)
-        raise RuntimeError("Arc cookie export produced no Bilibili cookies")
-    jar = MozillaCookieJar(str(output))
-    for item in cookies:
-        jar.set_cookie(item)
-    jar.save(ignore_discard=True, ignore_expires=True)
-    os.chmod(output, 0o600)
-    return directory, output
-
-
-def manifest(path: Path) -> dict[str, Any]:
-    return json.loads(path.read_text(encoding="utf-8"))
-
-
-def validate_candidate(candidate: Path) -> dict[str, Any]:
-    from scripts.preference_profile import load_preference_profile
-
-    profile = load_preference_profile(candidate)
-    if profile["schema_version"] != "watchbefore.profile.v2":
-        raise RuntimeError("candidate has wrong profile schema")
-    summary = profile["behavior_summary"]
-    if float(summary.get("analyzed_watch_time_coverage") or 0) < TARGET_COVERAGE:
-        raise RuntimeError("candidate coverage is below 70%")
-    domains = profile["interest_profile"]["domains"]
-    if not domains:
-        raise RuntimeError("candidate has no interest domains")
-    previous: tuple[int, int] | None = None
-    for domain in domains:
-        if int(domain.get("evidence_count") or 0) < 3:
-            raise RuntimeError("candidate domain has fewer than three evidence items")
-        current = (int(domain.get("watched_seconds") or 0), int(domain.get("watch_count") or 0))
-        if previous and current > previous:
-            raise RuntimeError("candidate domains are not sorted by watch time then watch count")
-        previous = current
-        domain_text = " ".join(str(domain.get(key) or "") for key in ("name", "description", "subtopics", "keywords"))
-        if "稍后再看" in domain_text or "watch_later" in domain_text.lower():
-            raise RuntimeError("candidate contains a watch-later domain")
-    return profile
-
-
-def promote(candidate: Path) -> str:
-    backup = PREFERENCES / "backups" / f"profile-catchup-{time.strftime('%Y%m%d-%H%M%S')}"
-    backup.mkdir(parents=True, exist_ok=True)
-    if FORMAL_PROFILE.exists():
-        shutil.copy2(FORMAL_PROFILE, backup / "seth.yaml")
-    os.replace(candidate, FORMAL_PROFILE)
-    return sha256(FORMAL_PROFILE)
-
-
-def main() -> int:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--run-root", type=Path, default=RUN_ROOT)
-    args = parser.parse_args()
-    run_root = args.run_root.expanduser()
-    run_root.mkdir(parents=True, exist_ok=True)
-    status_path = run_root / "service-status.json"
-    log_path = run_root / "service.log"
-    sample_path = run_root / "sample-manifest.json"
-    urls_path = run_root / "missing-urls.txt"
-    candidate = run_root / "candidate-seth.yaml"
-    status: dict[str, Any] = {"state": "starting", "started_at": time.time(), "formal_profile_sha256_before": sha256(FORMAL_PROFILE)}
-    atomic_json(status_path, status)
-    try:
-        ensure_qwen(log_path)
-        report_args = [str(path) for path in REPORT_ROOTS]
-        run([
-            sys.executable, "scripts/preferences/select_history_audio_sample.py", "--events", str(EVENTS),
-            "--reports", *report_args, "--target-watch-time-coverage", str(TARGET_COVERAGE),
-            "--output-manifest", str(sample_path), "--output-urls", str(urls_path),
-        ], log_path=log_path)
-        sample = manifest(sample_path)
-        status.update({"state": "sampling", "sample": sample})
-        atomic_json(status_path, status)
-        if int(sample["selected_video_count"]) > 0:
-            cookie_dir, cookie_file = export_arc_cookie_file()
+    class Receiver(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            if self.path != PAIRING_PATH or self.headers.get("X-WatchTrace-Pair") != "1":
+                self.send_error(HTTPStatus.NOT_FOUND)
+                return
+            # Browser pages cannot read this response cross-origin. Pairing is enabled
+            # for one request only when the local user opens the time window.
+            window = token_path.with_suffix(".pair")
+            claimed = window.with_suffix(".claimed")
             try:
-                status.update({"state": "analyzing", "temporary_auth": "active"})
-                atomic_json(status_path, status)
-                run([
-                    sys.executable, "scripts/preferences/run_profile_learning_batch.py", "--urls", str(urls_path),
-                    "--run-root", str(run_root / "batch"), "--review-provider", "local", "--analysis-mode", "fast",
-                    "--timeout", "600", "--qwen-timeout", "600", "--process-timeout", "1200", "--poll-interval", "2",
-                    "--stop-after-analysis-artifact", "--force-audio-transcription", "--cookies-file", str(cookie_file),
-                ], log_path=log_path, allow_failure=True)
+                window.replace(claimed)
+            except FileNotFoundError:
+                self.send_error(HTTPStatus.FORBIDDEN)
+                return
+            try:
+                if time.time() - claimed.stat().st_mtime > PAIRING_WINDOW_SECONDS:
+                    self.send_error(HTTPStatus.FORBIDDEN)
+                    return
+                body = json.dumps({"token": token.decode("ascii")}).encode("utf-8")
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
             finally:
-                shutil.rmtree(cookie_dir, ignore_errors=True)
-        run([
-            sys.executable, "scripts/preferences/select_history_audio_sample.py", "--events", str(EVENTS),
-            "--reports", *report_args, "--target-watch-time-coverage", str(TARGET_COVERAGE),
-            "--output-manifest", str(run_root / "coverage-final.json"), "--output-urls", str(run_root / "remaining-urls.txt"),
-        ], log_path=log_path)
-        final_coverage = manifest(run_root / "coverage-final.json")
-        status.update({"state": "validating", "temporary_auth": "deleted", "final_coverage": final_coverage})
-        atomic_json(status_path, status)
-        if float(final_coverage["analyzed_watch_time_coverage_before"]) < TARGET_COVERAGE:
-            raise RuntimeError("coverage remains below 70% after batch")
-        run([
-            sys.executable, "scripts/preferences/build_content_profile.py", "--events", str(EVENTS),
-            "--reports", *report_args, "--output", str(candidate), "--qwen-model", MODEL, "--qwen-timeout", "600",
-            "--debug-dir", str(run_root / "interest-synthesis"),
-        ], log_path=log_path)
-        profile = validate_candidate(candidate)
-        status.update({"state": "completed", "profile_sha256": promote(candidate), "profile_behavior_summary": profile["behavior_summary"], "finished_at": time.time()})
-        atomic_json(status_path, status)
+                claimed.unlink(missing_ok=True)
+
+        def do_POST(self) -> None:
+            if self.path != WATCHTRACE_PATH:
+                self.send_error(HTTPStatus.NOT_FOUND)
+                return
+            provided = self.headers.get("X-WatchTrace-Token", "").encode("utf-8")
+            if not hmac.compare_digest(token, provided):
+                self.send_error(HTTPStatus.FORBIDDEN)
+                return
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if not 0 < length <= MAX_REQUEST_BYTES:
+                    raise ValueError("invalid WatchTrace request size")
+                event = normalize_playback_event(json.loads(self.rfile.read(length)))
+            except (TypeError, ValueError) as exc:
+                self.send_error(HTTPStatus.BAD_REQUEST, str(exc))
+                return
+            try:
+                store_events(events, [event])
+            except OSError:
+                self.send_error(HTTPStatus.SERVICE_UNAVAILABLE, "could not save WatchTrace event")
+                return
+            self.send_response(HTTPStatus.NO_CONTENT)
+            self.end_headers()
+
+        def log_message(self, *_args: Any) -> None:
+            # The event itself is the durable record.
+            return
+
+    server = ThreadingHTTPServer(("127.0.0.1", port), Receiver)
+    threading.Thread(target=server.serve_forever, name="watchtrace-receiver", daemon=True).start()
+    return server
+
+
+def signature(path: Path) -> tuple[int, int, int] | None:
+    try:
+        stat = path.stat()
+        return stat.st_ino, stat.st_mtime_ns, stat.st_size
+    except FileNotFoundError:
+        return None
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--events", type=Path, default=DEFAULT_EVENTS)
+    parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
+    parser.add_argument("--run-root", type=Path, default=RUN_ROOT)
+    parser.add_argument("--watch", action="store_true")
+    parser.add_argument("--listen-port", type=int)
+    parser.add_argument("--token-file", type=Path)
+    parser.add_argument("--open-pairing", action="store_true")
+    parser.add_argument("--poll-seconds", type=float, default=2)
+    args = parser.parse_args(argv)
+    if args.listen_port is not None and not args.watch:
+        parser.error("--listen-port requires --watch")
+    if args.poll_seconds <= 0:
+        parser.error("--poll-seconds must be positive")
+    events = args.events.expanduser()
+    output = args.output.expanduser()
+    token_path = (args.token_file or output.with_name("playback.token")).expanduser()
+    if args.open_pairing:
+        atomic_write(token_path.with_suffix(".pair"), "pairing enabled\n")
         return 0
-    except Exception as exc:
-        status.update({"state": "failed", "error": str(exc), "temporary_auth": "deleted", "finished_at": time.time(), "formal_profile_sha256_after": sha256(FORMAL_PROFILE)})
-        atomic_json(status_path, status)
-        return 1
+    transcripts = output.with_name("source-transcripts")
+    status_path = args.run_root.expanduser() / "service-status.json"
+    server = (
+        start_receiver(events, token_path, args.listen_port)
+        if args.listen_port is not None else None
+    )
+    previous = None
+    retry_at = float("inf")
+    try:
+        while True:
+            current = signature(events), signature(transcripts)
+            if current != previous or time.monotonic() >= retry_at:
+                status: dict[str, Any] = {"state": "updating", "started_at": time.time()}
+                atomic_write(status_path, json.dumps(status) + "\n")
+                code = 0
+                try:
+                    profile = build_content_profile(
+                        events,
+                        output,
+                        transcript_roots=(transcripts, *DEFAULT_ARCHIVES),
+                        backup_dir=output.parent / "backups",
+                    )
+                    summary = profile["behavior_summary"]
+                    retry_at = time.monotonic() + RETRY_SECONDS if summary["pending_qwen_retries"] else float("inf")
+                    status.update(state="completed", profile_behavior_summary=summary)
+                except (OSError, ValueError, LocalQwenError) as exc:
+                    code = 1
+                    status.update(state="failed", error=str(exc))
+                    retry_at = time.monotonic() + RETRY_SECONDS
+                status["finished_at"] = time.time()
+                atomic_write(status_path, json.dumps(status, ensure_ascii=False, indent=2) + "\n")
+                previous = current
+                if not args.watch:
+                    return code
+            time.sleep(args.poll_seconds)
     finally:
-        cleanup_work(run_root / "batch")
+        if server is not None:
+            server.shutdown()
+            server.server_close()
 
 
 if __name__ == "__main__":

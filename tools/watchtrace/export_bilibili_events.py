@@ -19,8 +19,16 @@ from pathlib import Path
 from typing import Any
 
 
-SCHEMA_VERSION = "watchbefore.event.v1"
-LEGACY_SCHEMA_VERSIONS = {"watchfilter.event.v1"}
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from scripts.preferences.watch_events import (
+    EVENT_SCHEMA_VERSION as SCHEMA_VERSION,
+    event_time,
+    load_events as read_events,
+    merge_events,
+    store_events,
+)
 HISTORY_ENDPOINT = "https://api.bilibili.com/x/web-interface/history/cursor"
 WATCH_LATER_ENDPOINT = "https://api.bilibili.com/x/v2/history/toview"
 DEFAULT_BROWSER_ORDER = ("chrome", "arc", "safari", "edge")
@@ -98,18 +106,22 @@ def normalize_item(item: dict[str, Any], *, source: str, observed_at: str) -> di
     )
     if not url or not title:
         return None
+    watched_at = event_time(item.get("view_at")) if source == "history" else None
+    video_id = bvid_from_url(url) or bvid
     return {
         "schema_version": SCHEMA_VERSION,
         "platform": "bilibili",
         "url": url,
-        "bvid": bvid or bvid_from_url(url),
+        "video_id": video_id,
+        "bvid": video_id,
         "title": title,
-        "author": author,
+        "channel": author,
         "duration_seconds": duration_seconds,
         "watched_seconds": watched_seconds,
         "watch_ratio": 0.0 if source == "watch_later" else watch_ratio(watched_seconds, duration_seconds),
         "source": source,
         "observed_at": observed_at,
+        **({"watched_at": watched_at.isoformat()} if watched_at else {}),
     }
 
 
@@ -206,28 +218,11 @@ def fetch_watch_later(cookie_header: str, *, timeout: int, observed_at: str) -> 
 
 
 def load_events(path: Path) -> list[dict[str, Any]]:
-    if not path.exists():
-        return []
-    events: list[dict[str, Any]] = []
-    for line in path.read_text(encoding="utf-8").splitlines():
-        if not line.strip():
-            continue
-        try:
-            item = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        if isinstance(item, dict) and item.get("schema_version") in {SCHEMA_VERSION, *LEGACY_SCHEMA_VERSIONS} and item.get("url"):
-            item["schema_version"] = SCHEMA_VERSION
-            events.append(item)
-    return events
+    return read_events(path) if path.exists() else []
 
 
 def dedupe_events(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    by_key: dict[str, dict[str, Any]] = {}
-    for event in events:
-        key = f"{event.get('source')}:{event.get('bvid') or event.get('url')}"
-        by_key[key] = event
-    return list(by_key.values())
+    return merge_events(events)
 
 
 def behavior_bucket(event: dict[str, Any]) -> str:
@@ -241,11 +236,6 @@ def behavior_bucket(event: dict[str, Any]) -> str:
     if ratio < 0.05:
         return "bounce"
     return "skimmed"
-
-
-def write_jsonl(path: Path, events: list[dict[str, Any]]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("".join(json.dumps(event, ensure_ascii=False) + "\n" for event in events), encoding="utf-8")
 
 
 def write_urls(path: Path, events: list[dict[str, Any]]) -> None:
@@ -334,10 +324,7 @@ def export_events(args: argparse.Namespace) -> dict[str, Any]:
         raise WatchTraceExportError("no Bilibili events exported; " + "; ".join(errors))
 
     output = args.output.expanduser()
-    existing = [] if args.replace else load_events(output)
-    merged = dedupe_events(existing + fetched)
-    added_count = max(0, len(merged) - len(existing))
-    write_jsonl(output, merged)
+    merged, added_count = store_events(output, fetched, replace=args.replace)
     write_urls(args.urls_output.expanduser(), merged)
     bucket_paths = write_bucket_urls(args.bucket_dir.expanduser(), merged)
     summary = write_summary(

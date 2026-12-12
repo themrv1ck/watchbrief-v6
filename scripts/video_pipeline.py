@@ -36,7 +36,9 @@ try:
         fetch_youtube_connect_transcript,
         material_from_youtube_connect,
     )
-    from .preference_profile import build_personal_relevance
+    from .preference_profile import PROFILE_SCHEMA_VERSION, build_personal_relevance
+    from .preferences.watch_events import DEFAULT_EVENTS, store_source_transcript
+    from .validator import validate_normalized_report_payload
     from .scoring import apply_deterministic_scoring
     from .providers.youtube_safari_provider import fetch_youtube_chrome_transcript, fetch_youtube_safari_transcript
     from .report_targets import DEFAULT_REPORT_TARGET, normalize_report_target
@@ -63,7 +65,9 @@ except ImportError:  # pragma: no cover - direct script execution
         fetch_youtube_connect_transcript,
         material_from_youtube_connect,
     )
-    from preference_profile import build_personal_relevance
+    from preference_profile import PROFILE_SCHEMA_VERSION, build_personal_relevance
+    from preferences.watch_events import DEFAULT_EVENTS, store_source_transcript
+    from validator import validate_normalized_report_payload
     from scoring import apply_deterministic_scoring
     from providers.youtube_safari_provider import fetch_youtube_chrome_transcript, fetch_youtube_safari_transcript
     from report_targets import DEFAULT_REPORT_TARGET, normalize_report_target
@@ -372,21 +376,22 @@ def apply_metadata_display_fields(payload: dict[str, Any], metadata: dict[str, s
     return normalized
 
 
-def apply_personal_relevance(payload: dict[str, Any], metadata: dict[str, str], review_options: dict[str, Any]) -> dict[str, Any]:
+def apply_personal_relevance(
+    payload: dict[str, Any],
+    metadata: dict[str, str],
+    review_options: dict[str, Any],
+    *,
+    transcript: Any = None,
+) -> dict[str, Any]:
     normalized = copy.deepcopy(payload)
     profile = review_options.get("preference_profile")
-    if isinstance(profile, dict) and profile.get("schema_version") and profile.get("sha256"):
-        relevance = build_personal_relevance(normalized, profile)
+    if isinstance(profile, dict) and profile.get("schema_version") == PROFILE_SCHEMA_VERSION and profile.get("sha256"):
+        relevance = build_personal_relevance(metadata, profile, transcript=transcript)
         normalized["personal_relevance"] = relevance
-        structured = normalized.get("structured_assessment")
-        if isinstance(structured, dict):
-            structured["话题兴趣"] = relevance["topic_interest_score"]
-        score_basis = normalized.get("score_basis")
-        if isinstance(score_basis, dict):
-            score_basis["topic_interest"] = relevance["summary"]
-        normalized = apply_deterministic_scoring(normalized, review_options.get("scoring_weights"))
-    else:
-        normalized.pop("personal_relevance", None)
+        normalized["structured_assessment"]["话题兴趣"] = relevance["topic_interest_score"]
+        normalized["score_basis"]["topic_interest"] = relevance["summary"]
+        return apply_deterministic_scoring(normalized, review_options.get("scoring_weights"))
+    normalized.pop("personal_relevance", None)
     return normalized
 
 
@@ -1647,7 +1652,9 @@ def process_video_item(
                 apply_metadata_display_fields(cached_payload, metadata),
                 metadata,
                 deps.review_options,
+                transcript=local_input["transcript_segments"],
             )
+            validate_normalized_report_payload(normalized_payload)
             deps.write_json_func(payload_path, normalized_payload)
             step("codex_review", "skipped", {"cache_hit": True, "cache_key": cache_key, "cached_payload_path": cached_payload_path})
             step("validator", "completed", {"path": str(payload_path), "source": "report_cache"})
@@ -1670,7 +1677,9 @@ def process_video_item(
                 content_payload,
                 metadata,
                 deps.review_options,
+                transcript=local_input["transcript_segments"],
             )
+            validate_normalized_report_payload(normalized_payload)
             deps.write_json_func(payload_path, normalized_payload)
             step("validator", "completed", {"path": str(payload_path)})
             if cache_enabled and cache_identity is not None:
@@ -1691,6 +1700,14 @@ def process_video_item(
                         "cached_payload_path": str(written_cache_path),
                     },
                 )
+
+        if safe_preference_profile and Path(safe_preference_profile["path"]).expanduser() == DEFAULT_EVENTS.with_name("seth.yaml"):
+            try:
+                store_source_transcript(
+                    DEFAULT_EVENTS.with_name("source-transcripts"), metadata, local_input["transcript_segments"],
+                )
+            except OSError as exc:
+                step("profile_transcript", "failed", {"error": str(exc)})
 
         html = deps.render_func(normalized_payload)
         deps.write_html_func(html_path, html)

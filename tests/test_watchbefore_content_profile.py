@@ -1,19 +1,20 @@
 import importlib.util
 import json
 import tempfile
+import datetime as dt
+from unittest.mock import patch
 import unittest
 from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-PROFILE_PATH = ROOT / "scripts" / "preferences" / "build_content_profile.py"
 SAMPLE_PATH = ROOT / "scripts" / "preferences" / "select_history_audio_sample.py"
 
+import helpers  # noqa: F401
+from scripts.preferences import history_sample_sources as profile
+from scripts.preferences.build_content_profile import build_content_profile, watch_events
+from scripts.preferences.watch_events import EVENT_SCHEMA_VERSION, store_events
 
-spec = importlib.util.spec_from_file_location("build_content_profile", PROFILE_PATH)
-profile = importlib.util.module_from_spec(spec)
-assert spec.loader is not None
-spec.loader.exec_module(profile)
 sample_spec = importlib.util.spec_from_file_location("select_history_audio_sample", SAMPLE_PATH)
 sample = importlib.util.module_from_spec(sample_spec)
 assert sample_spec.loader is not None
@@ -21,74 +22,39 @@ sample_spec.loader.exec_module(sample)
 
 
 class WatchBeforeContentProfileTest(unittest.TestCase):
-    def test_build_content_profile_outputs_one_interest_profile_and_excludes_watch_later(self):
-        events = [
-            {
-                "schema_version": "watchbefore.event.v1",
-                "source": "history",
-                "url": "https://www.bilibili.com/video/BV1done",
-                "watch_ratio": 1.0,
-                "watched_seconds": 600,
-                "duration_seconds": 600,
-            },
-            {
-                "schema_version": "watchbefore.event.v1",
-                "source": "history",
-                "url": "https://www.bilibili.com/video/BV1bounce",
-                "watch_ratio": 0.5,
-                "watched_seconds": 600,
-                "duration_seconds": 1200,
-            },
-            {
-                "schema_version": "watchbefore.event.v1",
-                "source": "watch_later",
-                "url": "https://www.bilibili.com/video/BV1queue",
-                "watch_ratio": 0.0,
-            },
-        ]
-        reports = [
-            {"url": "https://www.bilibili.com/video/BV1done", "topic": "效率 / 心流"},
-            {"url": "https://www.bilibili.com/video/BV1bounce", "topic": "效率 / 空泛鸡汤"},
-            {"url": "https://www.bilibili.com/video/BV1queue", "topic": "Agent / 工作流"},
-        ]
+    def test_incremental_profile_uses_eligible_events_without_reports(self):
+        now = dt.datetime(2026, 12, 11, tzinfo=dt.timezone.utc)
+        domains = [{"name": "专注训练", "description": "任务结构和专注训练", "keywords": ["心流", "任务结构"]}]
 
-        captured = []
-
-        def synthesize(observations):
-            captured.extend(observations)
+        def event(key, watched, ratio, days=0, source="history"):
             return {
-                "summary": "你长期关注个人效率与认知表现。",
-                "domains": [{
-                    "name": "个人效率与认知表现",
-                    "description": "关注心流、任务设计与持续专注。",
-                    "subtopics": ["心流", "任务设计"],
-                    "keywords": ["心流", "任务设计", "专注"],
-                    "confidence": "high",
-                    "evidence_ids": ["r001", "r002"],
-                }],
-                "content_preferences": [{
-                    "name": "机制讲解",
-                    "description": "偏好解释原理并给出可执行方法的内容。",
-                    "confidence": "medium",
-                    "evidence_ids": ["r001", "r002"],
-                }],
+                "schema_version": EVENT_SCHEMA_VERSION, "platform": "bilibili", "video_id": key,
+                "title": f"心流练习 {key}", "source": source, "watched_seconds": watched,
+                "watch_ratio": ratio, "duration_seconds": 800,
+                "watched_at": (now - dt.timedelta(days=days)).isoformat(),
             }
 
-        payload = json.loads(
-            profile.build_content_profile(events, reports, synthesis_provider=synthesize)
-        )
-
-        self.assertEqual(payload["schema_version"], "watchbefore.profile.v2")
-        self.assertEqual(payload["source"], "watchbefore_interest_synthesis")
-        self.assertEqual(payload["behavior_summary"]["matched_history_reports"], 2)
-        self.assertEqual(payload["behavior_summary"]["watch_later_events_excluded"], 1)
-        self.assertEqual(len(captured), 2)
-        self.assertNotIn("Agent", json.dumps(captured, ensure_ascii=False))
-        self.assertEqual(payload["interest_profile"]["domains"][0]["name"], "个人效率与认知表现")
-        self.assertEqual(payload["interest_profile"]["domains"][0]["evidence_count"], 2)
-        self.assertNotIn("positive_topics", payload["interest_profile"])
-        self.assertNotIn("queued_topics", payload["interest_profile"])
-        self.assertNotIn("negative_topics", payload["interest_profile"])
+        first = [event("video-a", 400, .50), event("video-b", 300, .375, days=180), event("video-c", 800, 1.0)]
+        excluded = [event("low", 10, .0125), event("later", 800, 1.0, source="watch_later")]
+        weighted = watch_events(first + excluded, now)
+        self.assertEqual(len(weighted), 3)
+        self.assertLess(weighted[1]["weighted_watch_seconds"], weighted[0]["weighted_watch_seconds"])
+        with tempfile.TemporaryDirectory() as td:
+            directory = Path(td)
+            events_path = directory / "events.jsonl"
+            output = directory / "seth.yaml"
+            store_events(events_path, first + excluded)
+            with (
+                patch("scripts.preferences.build_content_profile.discover_domains", return_value=domains) as discovery,
+                patch("scripts.preferences.build_content_profile.classify_topics", side_effect=lambda videos, *args: [1] * len(videos)) as classify,
+            ):
+                before = build_content_profile(events_path, output, now=now, transcript_roots=())
+                store_events(events_path, [event("video-d", 800, 1.0)])
+                after = build_content_profile(events_path, output, now=now, transcript_roots=())
+            self.assertEqual([len(call.args[0]) for call in classify.call_args_list], [3, 1])
+            discovery.assert_called_once()
+            self.assertEqual(before["behavior_summary"]["watch_later_events_excluded"], 1)
+            self.assertEqual(after["interest_profile"]["domains"][0]["video_count"], 4)
 
     def test_load_reports_accepts_report_cache_envelope(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -183,54 +149,6 @@ class WatchBeforeContentProfileTest(unittest.TestCase):
                 "watch_count": 1,
             },
         )
-
-    def test_profile_uses_all_positive_watch_time_and_emits_engagement_metrics(self):
-        events = [
-            {
-                "schema_version": "watchbefore.event.v1",
-                "source": "history",
-                "url": "https://www.bilibili.com/video/BV1short",
-                "watch_ratio": 0.1,
-                "watched_seconds": 30,
-                "duration_seconds": 300,
-            },
-            {
-                "schema_version": "watchbefore.event.v1",
-                "source": "history",
-                "url": "https://www.bilibili.com/video/BV1long",
-                "watch_ratio": 1.0,
-                "watched_seconds": 970,
-                "duration_seconds": 970,
-            },
-        ]
-        reports = [
-            {"url": "https://www.bilibili.com/video/BV1short", "topic": "短内容"},
-            {"url": "https://www.bilibili.com/video/BV1long", "topic": "长内容"},
-        ]
-
-        def synthesize(_observations):
-            return {
-                "summary": "样本",
-                "domains": [{
-                    "name": "内容分析",
-                    "description": "测试领域",
-                    "subtopics": ["短内容", "长内容"],
-                    "keywords": ["短内容", "长内容", "内容"],
-                    "confidence": "low",
-                    "evidence_ids": ["r001", "r002"],
-                }],
-                "content_preferences": [],
-            }
-
-        payload = json.loads(
-            profile.build_content_profile(events, reports, synthesis_provider=synthesize)
-        )
-
-        self.assertEqual(payload["behavior_summary"]["interest_evidence_reports"], 2)
-        domain = payload["interest_profile"]["domains"][0]
-        self.assertEqual(domain["watched_seconds"], 1000)
-        self.assertEqual(domain["watch_count"], 2)
-        self.assertEqual(domain["watch_time_share"], 1.0)
 
     def test_audio_sample_selects_smallest_watch_time_ranked_prefix(self):
         events = [
@@ -328,39 +246,6 @@ class WatchBeforeContentProfileTest(unittest.TestCase):
         self.assertEqual(selected["excluded_missing_video_count"], 1)
         self.assertEqual(selected["excluded_missing_watched_seconds"], 800)
         self.assertEqual(selected["projected_watch_time_coverage"], 0.2)
-
-    def test_interest_synthesis_rejects_unknown_evidence_ids(self):
-        observations = [
-            {
-                "id": "r001",
-                "content_topic": "心流",
-                "watch_ratio": 1.0,
-                "watched_seconds": 600,
-                "duration_seconds": 600,
-            },
-            {
-                "id": "r002",
-                "content_topic": "任务设计",
-                "watch_ratio": 0.8,
-                "watched_seconds": 480,
-                "duration_seconds": 600,
-            },
-        ]
-        synthesis = {
-            "summary": "个人效率",
-            "domains": [{
-                "name": "个人效率",
-                "description": "关注心流与任务设计。",
-                "subtopics": ["心流"],
-                "keywords": ["心流", "任务设计", "专注"],
-                "confidence": "high",
-                "evidence_ids": ["r001", "r999"],
-            }],
-            "content_preferences": [],
-        }
-
-        with self.assertRaisesRegex(profile.InterestSynthesisError, "unknown evidence ids"):
-            profile.validate_interest_synthesis(synthesis, observations)
 
     def test_load_reports_uses_completed_chunk_themes_when_reduce_is_missing(self):
         with tempfile.TemporaryDirectory() as tmp:

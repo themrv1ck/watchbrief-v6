@@ -37,6 +37,15 @@ class FakeDocument {
   }
 }
 
+function testPlaybackMeasurements() {
+  const prior = { time: 1000, position: 8, seeking: false };
+  assert.equal(WatchTrace.playbackDelta(prior, { time: 2000, position: 10, seeking: false }, 2), 1);
+  assert.equal(WatchTrace.playbackDelta(prior, { time: 2000, position: 30, seeking: true }, 1), 0);
+  assert.equal(WatchTrace.playbackDelta(prior, { time: 2000, position: 30, seeking: false }, 1), 0);
+  const ranges = { length: 2, start: i => [0, 20][i], end: i => [5, 40][i] };
+  assert.equal(WatchTrace.playedRatio(ranges, 50), 0.5);
+}
+
 async function testDurationAndProgressParsing() {
   assert.equal(WatchTrace.parseDurationToSeconds("1:02:03"), 3723);
   assert.equal(WatchTrace.parseDurationToSeconds("12:34"), 754);
@@ -62,15 +71,18 @@ async function testApiNormalization() {
     author_name: "Seth Lab",
     duration: 1800,
     progress: 1700,
+    view_at: 1767225600,
     history: { bvid: "BV1abc123456" },
   };
   const event = WatchTrace.normalizeApiItem(item, "history", "2026-06-14T20:30:00+08:00");
-  assert.equal(event.schema_version, "watchbefore.event.v1");
+  assert.equal(event.schema_version, "watchbefore.event.v2");
+  assert.equal(event.watched_at, "2026-01-01T00:00:00.000Z");
+  assert.equal(event.video_id, event.bvid);
   assert.equal(event.platform, "bilibili");
   assert.equal(event.url, "https://www.bilibili.com/video/BV1abc123456");
   assert.equal(event.bvid, "BV1abc123456");
   assert.equal(event.title, "真实 Agent 落地演示");
-  assert.equal(event.author, "Seth Lab");
+  assert.equal(event.channel, "Seth Lab");
   assert.equal(event.duration_seconds, 1800);
   assert.equal(event.watched_seconds, 1700);
   assert.equal(event.watch_ratio, 0.9444);
@@ -187,13 +199,14 @@ async function testDomFallbackExtraction() {
   assert.equal(events.length, 1);
   assert.equal(events[0].url, "https://www.bilibili.com/video/BV1dom000001");
   assert.equal(events[0].title, "DOM 标题");
-  assert.equal(events[0].author, "DOM UP");
+  assert.equal(events[0].channel, "DOM UP");
   assert.equal(events[0].duration_seconds, 600);
   assert.equal(events[0].watched_seconds, 150);
   assert.equal(events[0].watch_ratio, 0.25);
 }
 
 async function run() {
+  testPlaybackMeasurements();
   await testDurationAndProgressParsing();
   await testApiNormalization();
   await testCollectEventsFromMockedBilibiliApis();

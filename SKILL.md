@@ -112,7 +112,7 @@ python3 scripts/cli.py \
 - 英文 transcript 直接读英文原文，不先整篇翻译；Qwen 输出中文结构化提炼，最终 HTML 仍为中文。
 - local_extract 会确定性规范化明确专名别名：叔本华 / Schopenhauer、尼采 / Nietzsche、柏拉图 / Plato、萨特 / Sartre、阿兰·德波顿 / Alain de Botton；只替换明确别名，不猜测新人名。
 - Codex 输出的 `replacement_score` 只作为 `score_trace.model_suggested_score`。默认最终分数由 `structured_assessment` 按新公式 `information_density*0.35 + evidence_quality*0.35 + topic_interest*0.3` 计算；旧均衡评分公式已移除。
-- 正式 CLI 默认且强制使用 `~/.watchbrief/preferences/seth.yaml`；`--preference-profile` 只用于显式替换为另一份同 schema 画像。它会绑定 profile 路径、schema、sha256 和字节数，不把观看历史明文写入 review request。个人话题兴趣只从实际观看秒数大于 0的历史记录与 WatchBefore 转写内容生成的统一兴趣画像进入判断；稍后再看完全排除，不得用作者级行为推断偏好。
+- 正式 CLI 默认且强制使用 `~/.watchbrief/preferences/seth.yaml`；`--preference-profile` 只用于显式替换为另一份同 schema 画像。它会绑定 profile 路径、schema、sha256 和字节数，不把观看历史明文写入 review request。个人话题兴趣取自 `watchbefore.profile.v3` 的实际观看行为和视频原始标题、字幕或转写。播放比例达到 50% 或观看至少 300 秒的历史事件才计入。排除稍后再看和作者推断。
 - payload 必须带稳定元信息：`transcript_hash`、`qwen_model_id`、`qwen_prompt_version`、`qwen_prompt_fingerprint`、`codex_model`、`codex_prompt_version`、`codex_prompt_fingerprint`、`scoring_formula_version`、`watchbrief_version`。正式 CLI 的 review request stability metadata 必须带 `preference_profile_schema_version` 和 `preference_profile_sha256`。
 - 默认 `watch_decision` payload 必须额外带 `target_summary`、`reading_flow` 和 `target_sections`。`target_summary` 是首屏导语；`reading_flow` 是 2 到 5 段由模型产出的时间锚定正文，长内容必须用 3 到 5 段覆盖全片，renderer 不得拼接或补写；`target_sections` 固定四个 key：`direct_statements`、`key_points`、`practical_takeaways`、`boundaries`，作为按需展开的参考项。内容必须来自视频，不得为了填充编造。
 - 高分不能显示“报告足够替代”，低分不能显示“建议完整看”；冲突必须在 payload / validator / retry 层解决，renderer 不兜底。

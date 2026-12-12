@@ -140,29 +140,11 @@ python3 scripts/cli.py \
 information_density*0.35 + evidence_quality*0.35 + topic_interest*0.3
 ```
 
-默认单视频 HTML 是一篇短导读：首屏 `target_summary` 先说明视频会怎样推进，模型生成的 `reading_flow` 用 2 到 5 段带读者走完整条内容线，随后用 `视频到底讲了什么？` 收束。评分、画像判断、`直接结论 / 具体观点 / 可直接采用 / 注意边界`、完整时间线和溯源信息均为按需展开的索引；`值得补看` 和纠偏反馈保持可见。长视频的 `reading_flow` 必须用 3 到 5 段覆盖完整时间线；renderer 不自己编写、补全或拼接正文。
+默认单视频首屏显示视频总览、内容价值总分、评价标签和一句省流。补看说明在「报告信息与边界」内展开，正文按视频内容组织阅读节点。长播客提供覆盖全片的阶段拆分。
 
-WatchBefore 正式运行默认且强制加载下面这份个人画像：
+正式 CLI 默认读取 `~/.watchbrief/preferences/seth.yaml`，要求 `watchbefore.profile.v3`。画像缺失、损坏或版本不符时在视频 pipeline 前停止。Review 请求只携带画像路径、版本和指纹。
 
-```bash
-python3 scripts/watchbefore.py \
-  --source-url "https://example.com/your-video"
-```
-
-默认路径固定为 `~/.watchbrief/preferences/seth.yaml`。画像缺失、损坏或 schema 不符时直接停止，不生成未绑定画像的正式报告；`--preference-profile` 只用于显式替换为另一份合法画像。WatchBefore 只绑定 profile 的路径、schema 和 hash，不把观看历史明文塞进 review request。个人话题兴趣来自统一兴趣画像中的领域和细分关注点；观看时长和观看量进入匹配证据，不会变成“正向 / 负向 / 稍后再看”主题，也不使用作者级推断。默认 HTML 顶部显示紧凑的“画像判断”：命中时写“可能喜欢”并列出该领域的历史观看时长、观看量和占比；未命中时只写“暂时无法判断”，不会反推成“不喜欢”。
-
-从历史观看事实升级为统一兴趣画像，需要先批量跑样本视频，拿到 WatchBefore 内容报告，再交给本地 Qwen 聚合：
-
-```bash
-python3 scripts/preferences/build_content_profile.py \
-  --events ~/.watchbrief/preferences/events.jsonl \
-  --reports "/path/to/watchbefore/reports/**/*.json" \
-  --output ~/.watchbrief/preferences/seth.yaml
-```
-
-统一画像只使用真实历史观看记录中实际观看秒数大于 0、且已有字幕或音频转写内容报告的视频；`watch_later` 完全排除。领域先由本地 Qwen 建立并去重，再用固定报告 ID 逐条分类；每个领域至少需要 3 份内容报告支持。领域和内容形态按累计观看秒数优先、观看记录数量次优先排序，并输出 `watched_seconds / watched_hours / watch_count / watch_time_share`。画像输出 `domains / subtopics / keywords / content_preferences`，不再生成行为桶主题。
-
-最终 payload 会写入稳定元信息：`transcript_hash`、`qwen_model_id`、`qwen_prompt_version`、`qwen_prompt_fingerprint`、`codex_model`、`codex_prompt_version`、`codex_prompt_fingerprint`、`scoring_formula_version`、`watchbrief_version`。正式运行的 review request 还会记录 `preference_profile_schema_version` 和 `preference_profile_sha256`。高分不能显示“报告足够替代”，低分不能显示“建议完整看”；这类冲突在 validator / retry 层处理，不由 renderer 兜底。
+`scripts/preferences/build_content_profile.py` 从 `~/.watchbrief/preferences/events.jsonl` 建立画像。历史观看比例达到 50% 或累计观看至少 300 秒才计入，排除稍后再看。主题取自原始标题和可用的字幕或转写，本地 Qwen 匹配优先，关键词匹配作为回退。每个领域至少有 3 部符合条件的视频。摆在本机的 `profile_catchup_service.py` 会在观看事件或源转写更新后增量写回画像。连续分和旧记录时间处理见 [数据契约](CONTRACT_V6.md)。
 
 通过 schema 和 validator 的最终报告会写入 report cache，默认目录：
 

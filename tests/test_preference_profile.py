@@ -4,132 +4,67 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
-from scripts.preference_profile import build_personal_relevance, load_preference_profile
+import helpers  # noqa: F401
+from scripts.preference_profile import build_personal_relevance, load_preference_profile, topic_interest_for_weighted_seconds
 
 
-def ready_profile(*, confidence: str = "high", subtopics: list[str] | None = None) -> dict:
+def ready_profile():
     return {
-        "schema_version": "watchbefore.profile.v2",
-        "sha256": "b" * 64,
+        "schema_version": "watchbefore.profile.v3",
+        "source": "watchtrace_events",
+        "sha256": "a" * 64,
+        "scored_at": "2099-01-01T00:00:00+00:00",
+        "behavior_summary": {},
         "interest_profile": {
             "status": "ready",
-            "basis": "watchbefore_reports_and_history_engagement",
-            "summary": "你长期关注个人效率与认知表现。",
             "domains": [{
-                "name": "个人效率与认知表现",
-                "description": "关注心流、任务设计与持续专注。",
-                "subtopics": subtopics or ["心流", "任务设计"],
-                "keywords": subtopics or ["心流", "任务设计", "专注"],
-                "confidence": confidence,
-                "evidence_count": 12,
-                "evidence_ids": ["r001", "r002"],
-                "watched_seconds": 7200,
-                "watched_hours": 2.0,
-                "watch_count": 12,
-                "watch_time_share": 0.25,
-            }],
-            "content_preferences": [{
-                "name": "机制讲解",
-                "description": "偏好解释原理并给出方法。",
-                "confidence": "medium",
-                "evidence_count": 5,
-                "evidence_ids": ["r001", "r002"],
+                "name": "个人效率",
+                "description": "心流、任务结构和工作流",
+                "keywords": ["flow", "心流", "任务设计"],
+                "video_count": 3,
+                "watched_seconds": 32000,
+                "weighted_watch_seconds": 21600,
+                "topic_interest_score": 6.8,
             }],
         },
     }
 
 
 class PreferenceProfileTest(unittest.TestCase):
-    def test_load_profile_parses_unified_interest_profile(self) -> None:
-        profile_payload = {
-            "schema_version": "watchbefore.profile.v2",
-            "source": "watchbefore_interest_synthesis",
-            "behavior_summary": {
-                "total_events": 3,
-                "history_events": 2,
-                "watch_later_events_excluded": 1,
-            },
-            "interest_profile": ready_profile()["interest_profile"],
-        }
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "seth.yaml"
-            path.write_text(
-                json.dumps(profile_payload, ensure_ascii=False, indent=2),
-                encoding="utf-8",
-            )
+    def test_load_profile_accepts_verified_viewing_domains(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "seth.yaml"
+            path.write_text(json.dumps(ready_profile()), encoding="utf-8")
+            loaded = load_preference_profile(path)
+        self.assertEqual(loaded["schema_version"], "watchbefore.profile.v3")
+        self.assertEqual(loaded["interest_profile"]["domains"][0]["topic_interest_score"], 6.8)
 
-            profile = load_preference_profile(path)
-
-        self.assertEqual(profile["schema_version"], "watchbefore.profile.v2")
-        self.assertEqual(profile["behavior_summary"]["total_events"], 3)
-        self.assertEqual(profile["interest_profile"]["status"], "ready")
-        self.assertEqual(profile["interest_profile"]["domains"][0]["name"], "个人效率与认知表现")
-        self.assertEqual(profile["interest_profile"]["content_preferences"][0]["name"], "机制讲解")
-
-    def test_load_profile_rejects_old_behavior_bucket_schema(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "seth.yaml"
-            path.write_text(
-                json.dumps({"schema_version": "watchbefore.profile.v1"}),
-                encoding="utf-8",
-            )
-
-            with self.assertRaisesRegex(ValueError, "expected watchbefore.profile.v2"):
+    def test_load_profile_rejects_legacy_report_profile(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "seth.yaml"
+            path.write_text('{"schema_version":"watchbefore.profile.v2"}', encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "expected watchbefore.profile.v3"):
                 load_preference_profile(path)
 
-    def test_personal_relevance_uses_interest_domain_not_author(self) -> None:
-        relevance = build_personal_relevance(
-            {"channel": "Unknown", "topic": "效率 / 心流 / 任务设计"},
-            ready_profile(),
-        )
+    @patch("scripts.preference_profile.classify_topics", return_value=[1])
+    def test_semantic_match_uses_title_and_transcript(self, model):
+        video = {"title": "写作经验", "channel": "测试频道", "topic": "报告生成的话题", "replacement_score": 9}
+        result = build_personal_relevance(video, ready_profile(), transcript=[{"text": "把写作任务拆小并保持即时反馈。"}])
+        self.assertEqual(result["match_method"], "local_qwen")
+        self.assertEqual(result["topic_interest_score"], 6.8)
+        self.assertEqual(model.call_args.args[0], [{"title": "写作经验", "excerpt": "把写作任务拆小并保持即时反馈。"}])
 
-        self.assertEqual(relevance["status"], "matched")
-        self.assertEqual(relevance["match_level"], "interest_domain_match")
-        self.assertEqual(relevance["topic_interest_score"], 8.5)
-        self.assertIn("画像判断：可能喜欢", relevance["summary"])
-        self.assertIn("个人效率与认知表现", relevance["summary"])
-        self.assertIn("2.00 小时", relevance["summary"])
-        self.assertIn("12 条", relevance["summary"])
-        self.assertIn("25.00%", relevance["summary"])
-        self.assertIn("不使用作者级推断", relevance["caveat"])
+    @patch("scripts.preference_profile.classify_topics", return_value=[0])
+    def test_keyword_fallback_uses_word_boundaries_and_ignores_author(self, _model):
+        self.assertEqual(build_personal_relevance({"title": "flow训练"}, ready_profile())["match_method"], "keyword")
+        result = build_personal_relevance({"title": "workflow", "author": "flow", "topic": "心流"}, ready_profile())
+        self.assertEqual(result["match_method"], "none")
+        self.assertEqual(result["topic_interest_score"], 5.0)
 
-    def test_latin_subtopic_matches_when_followed_by_chinese_description(self) -> None:
-        relevance = build_personal_relevance(
-            {"topic": "AI员工 / 本地部署"},
-            ready_profile(confidence="medium", subtopics=["AI", "本地模型"]),
-        )
-
-        self.assertEqual(relevance["match_level"], "interest_domain_match")
-        self.assertEqual(relevance["topic_interest_score"], 7.5)
-
-    def test_short_latin_subtopic_does_not_match_inside_another_latin_word(self) -> None:
-        relevance = build_personal_relevance(
-            {"topic": "OpenAI / API"},
-            ready_profile(subtopics=["AI"]),
-        )
-
-        self.assertEqual(relevance["match_level"], "no_interest_domain_match")
-        self.assertIn("暂时无法判断是否喜欢", relevance["summary"])
-
-    def test_profile_without_domains_is_insufficient_and_neutral(self) -> None:
-        profile = {
-            "schema_version": "watchbefore.profile.v2",
-            "sha256": "d" * 64,
-            "interest_profile": {
-                "status": "insufficient_content_analysis",
-                "domains": [],
-                "content_preferences": [],
-            },
-        }
-
-        relevance = build_personal_relevance({"topic": "效率 / 心流"}, profile)
-
-        self.assertEqual(relevance["status"], "insufficient_profile")
-        self.assertEqual(relevance["match_level"], "insufficient_interest_profile")
-        self.assertEqual(relevance["topic_interest_score"], 5.0)
-        self.assertIn("暂时无法判断是否喜欢", relevance["summary"])
-
-
-if __name__ == "__main__":
-    unittest.main()
+    def test_continuous_interest_score_increases_with_evidence(self):
+        scores = [topic_interest_for_weighted_seconds(seconds) for seconds in (0, 3600, 10800, 21600, 72000)]
+        self.assertEqual(scores, sorted(set(scores)))
+        self.assertEqual(scores[0], 5.0)
+        self.assertLessEqual(scores[-1], 8.5)

@@ -9,13 +9,14 @@ import re
 from html import escape
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 try:
     from .report_targets import DEFAULT_REPORT_TARGET, normalize_report_target, report_target_label, report_target_section_specs
-    from .validator import validate_renderer_input
+    from .validator import parse_time_point_seconds, validate_renderer_input
 except ImportError:  # pragma: no cover - direct script execution
     from report_targets import DEFAULT_REPORT_TARGET, normalize_report_target, report_target_label, report_target_section_specs
-    from validator import validate_renderer_input
+    from validator import parse_time_point_seconds, validate_renderer_input
 
 try:
     from .score_bands import band_config, score_band_from_replacement_score
@@ -266,9 +267,24 @@ def display_natural_time_ranges(value: Any) -> str:
     return re.sub(r"(\d{1,2}:\d{2})\s*\|\s*(\d{1,2}:\d{2})", r"\1 - \2", str(value))
 
 
-def render_watch_time(segment: dict[str, Any]) -> str:
+def render_watch_time(segment: dict[str, Any], source_url: str) -> str:
+    start = esc(segment["start"])
+    url = urlsplit(source_url)
+    seconds = parse_time_point_seconds(segment["start"])
+    if seconds is not None and url.scheme in {"https", "http"} and url.hostname in {
+        "www.youtube.com", "youtube.com", "m.youtube.com", "youtu.be"
+    }:
+        query = [(key, value) for key, value in parse_qsl(url.query) if key != "t"]
+        query.append(("t", f"{seconds}s"))
+        link = esc(urlunsplit(url._replace(query=urlencode(query), fragment="")))
+        start = (
+            f'<a href="{link}" target="_blank" rel="noopener noreferrer" style="color:inherit" '
+            f'aria-label="在 YouTube 从 {start} 播放">{start}</a>'
+        )
+    else:
+        start = f"<span>{start}</span>"
     return (
-        f'<span>{esc(segment["start"])}</span>'
+        f'{start}'
         '<span class="time-sep">|</span>'
         f'<span>{esc(segment["end"])}</span>'
     )
@@ -279,7 +295,7 @@ def render_watch_segments(report: dict[str, Any]) -> str:
     for segment in report["watch_segments"]:
         rows.append(
             '<div class="watch-item">'
-            f'<div class="watch-time">{render_watch_time(segment)}</div>'
+            f'<div class="watch-time">{render_watch_time(segment, report["url"])}</div>'
             '<div>'
             f'<h3>{esc(segment["title"])}</h3>'
             f'<p>{esc(segment["reason"])}</p>'
@@ -495,7 +511,6 @@ def render_single_video_html(payload: dict[str, Any]) -> str:
 .summary-beats time{{display:block;margin-top:8px;color:var(--muted);font:12px/1.6 var(--num)}}
 .section-watch{{max-width:none;margin:0;padding:24px}}
 .hero-main,.hero-side,.summary-panel{{min-width:0;overflow-wrap:anywhere}}
-{reading_theme_style()}
 </style>
 </head>
 <body>

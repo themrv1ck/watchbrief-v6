@@ -10,9 +10,11 @@ from typing import Any, Optional
 
 try:
     from .report_targets import DEFAULT_REPORT_TARGET, REPORT_TARGETS, normalize_report_target, report_target_section_keys
+    from .preference_profile import PERSONAL_RELEVANCE_BASIS, PROFILE_SCHEMA_VERSION
     from .scoring import SCORE_SEMANTICS, SCORE_TRACE_FINAL_SOURCE, build_score_trace, formula_version_for_weights, scoring_weights_from_payload, tag_for_score
 except ImportError:  # pragma: no cover
     from report_targets import DEFAULT_REPORT_TARGET, REPORT_TARGETS, normalize_report_target, report_target_section_keys
+    from preference_profile import PERSONAL_RELEVANCE_BASIS, PROFILE_SCHEMA_VERSION
     from scoring import SCORE_SEMANTICS, SCORE_TRACE_FINAL_SOURCE, build_score_trace, formula_version_for_weights, scoring_weights_from_payload, tag_for_score
 
 
@@ -79,6 +81,7 @@ PERSONAL_RELEVANCE_KEYS = (
     "status",
     "basis",
     "match_level",
+    "match_method",
     "topic_interest_score",
     "summary",
     "evidence",
@@ -765,15 +768,24 @@ def _validate_personal_relevance(payload: dict[str, Any], issues: list[Validatio
         issues.append(ValidationIssue("personal_relevance", f"unexpected keys: {extra}", "personal_relevance_extra"))
     if text(value.get("status")) not in PERSONAL_RELEVANCE_STATUS_VALUES:
         issues.append(ValidationIssue("personal_relevance.status", "must be matched, no_match, or insufficient_profile", "personal_relevance_status"))
-    if text(value.get("basis")) != "watchtrace_bilibili_profile":
-        issues.append(ValidationIssue("personal_relevance.basis", "must be watchtrace_bilibili_profile", "personal_relevance_basis"))
+    if text(value.get("basis")) != PERSONAL_RELEVANCE_BASIS:
+        issues.append(ValidationIssue("personal_relevance.basis", f"must be {PERSONAL_RELEVANCE_BASIS}", "personal_relevance_basis"))
+    methods = {"local_qwen", "keyword"} if value.get("status") == "matched" else {"none"}
+    if text(value.get("match_method")) not in methods:
+        issues.append(ValidationIssue("personal_relevance.match_method", "invalid method for the match status", "personal_relevance_match_method"))
     if text(value.get("match_level")) not in PERSONAL_RELEVANCE_MATCH_LEVELS:
         issues.append(ValidationIssue("personal_relevance.match_level", "invalid match level", "personal_relevance_match_level"))
     topic_interest_score = value.get("topic_interest_score")
     if not isinstance(topic_interest_score, (int, float)) or isinstance(topic_interest_score, bool):
         issues.append(ValidationIssue("personal_relevance.topic_interest_score", "must be a number", "personal_relevance_topic_interest_score"))
-    elif not 0 <= float(topic_interest_score) <= 10:
-        issues.append(ValidationIssue("personal_relevance.topic_interest_score", "must be between 0 and 10", "personal_relevance_topic_interest_score"))
+    elif not 5.0 <= float(topic_interest_score) <= 8.5:
+        issues.append(ValidationIssue("personal_relevance.topic_interest_score", "must be between 5.0 and 8.5", "personal_relevance_topic_interest_score"))
+    else:
+        assessment = payload.get("structured_assessment")
+        if isinstance(assessment, dict) and assessment.get("话题兴趣") != topic_interest_score:
+            issues.append(ValidationIssue("personal_relevance.topic_interest_score", "must match structured_assessment", "personal_relevance_topic_interest_score"))
+        if value.get("status") != "matched" and topic_interest_score != 5.0:
+            issues.append(ValidationIssue("personal_relevance.topic_interest_score", "unmatched topics must score 5.0", "personal_relevance_topic_interest_score"))
     if not text(value.get("summary")):
         issues.append(ValidationIssue("personal_relevance.summary", "must not be empty", "personal_relevance_summary"))
     evidence = value.get("evidence")
@@ -783,8 +795,8 @@ def _validate_personal_relevance(payload: dict[str, Any], issues: list[Validatio
         issues.append(ValidationIssue("personal_relevance.evidence", "evidence must not contain empty strings", "personal_relevance_evidence"))
     if not text(value.get("caveat")):
         issues.append(ValidationIssue("personal_relevance.caveat", "must not be empty", "personal_relevance_caveat"))
-    if not text(value.get("profile_schema_version")):
-        issues.append(ValidationIssue("personal_relevance.profile_schema_version", "must not be empty", "personal_relevance_profile_schema"))
+    if text(value.get("profile_schema_version")) != PROFILE_SCHEMA_VERSION:
+        issues.append(ValidationIssue("personal_relevance.profile_schema_version", f"must be {PROFILE_SCHEMA_VERSION}", "personal_relevance_profile_schema"))
     if not SHA256_RE.fullmatch(text(value.get("profile_sha256"))):
         issues.append(ValidationIssue("personal_relevance.profile_sha256", "must be a sha256 hex fingerprint", "personal_relevance_profile_hash"))
 

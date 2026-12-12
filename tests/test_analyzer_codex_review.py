@@ -179,13 +179,14 @@ class AnalyzerCodexReviewTest(unittest.TestCase):
         payload = load_golden("sample_payload_heartflow.json")
         payload["personal_relevance"] = {
             "status": "matched",
-            "basis": "watchtrace_bilibili_profile",
+            "basis": "watchtrace_events",
             "match_level": "interest_domain_match",
+            "match_method": "local_qwen",
             "topic_interest_score": 8.5,
             "summary": "模型不应该生成个人层。",
             "evidence": ["伪造样本"],
             "caveat": "伪造说明",
-            "profile_schema_version": "watchbefore.profile.v2",
+            "profile_schema_version": "watchbefore.profile.v3",
             "profile_sha256": "a" * 64,
         }
 

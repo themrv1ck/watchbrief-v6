@@ -71,17 +71,19 @@ class RendererTest(unittest.TestCase):
         payload = load_golden("sample_payload_heartflow.json")
         payload["personal_relevance"] = {
             "status": "matched",
-            "basis": "watchtrace_bilibili_profile",
+            "basis": "watchtrace_events",
             "match_level": "interest_domain_match",
+            "match_method": "local_qwen",
             "topic_interest_score": 8.5,
             "summary": "当前视频话题命中你的兴趣领域：个人效率与认知表现。",
             "evidence": ["个人效率与认知表现：心流"],
-            "caveat": "兴趣画像只来自真实历史观看事实与 WatchBefore 内容报告；不使用作者级推断，也不替你做最终观看决定。",
-            "profile_schema_version": "watchbefore.profile.v2",
+            "caveat": "画像基于历史观看行为和视频主题。",
+            "profile_schema_version": "watchbefore.profile.v3",
             "profile_sha256": "a" * 64,
         }
 
-        html = render_single_video_html(payload)
+        payload["structured_assessment"]["话题兴趣"] = 8.5
+        html = render_single_video_html(apply_deterministic_scoring(payload))
 
         self.assertNotIn("和我的观看习惯有什么关系？", html)
         self.assertIn('data-personal-match="interest_domain_match"', html)

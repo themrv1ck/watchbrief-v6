@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://watchbrief.local/schemas/single_video_report.schema.json",
+  "$id": "https://watchbrief.local/schemas/watchbefore_v6/profile-v3/single_video_report.schema.json",
   "title": "WatchBrief V5 Normalized Single Video Report",
   "type": "object",
   "additionalProperties": false,
@@ -219,6 +219,7 @@
         "status",
         "basis",
         "match_level",
+        "match_method",
         "topic_interest_score",
         "summary",
         "evidence",
@@ -233,13 +234,14 @@
         },
         "basis": {
           "type": "string",
-          "enum": ["watchtrace_bilibili_profile"]
+          "enum": ["watchtrace_events"]
         },
         "match_level": {
           "type": "string",
           "enum": ["interest_domain_match", "no_interest_domain_match", "insufficient_interest_profile"]
         },
-        "topic_interest_score": { "type": "number", "minimum": 0, "maximum": 10 },
+        "match_method": { "type": "string", "enum": ["local_qwen", "keyword", "none"] },
+        "topic_interest_score": { "type": "number", "minimum": 5, "maximum": 8.5 },
         "summary": { "type": "string", "minLength": 1 },
         "evidence": {
           "type": "array",
@@ -248,7 +250,7 @@
           "items": { "type": "string", "minLength": 1 }
         },
         "caveat": { "type": "string", "minLength": 1 },
-        "profile_schema_version": { "type": "string", "minLength": 1 },
+        "profile_schema_version": { "type": "string", "enum": ["watchbefore.profile.v3"] },
         "profile_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
       }
     },

@@ -6,7 +6,7 @@
 
 WatchBefore 是观看前的视频内容理解工具，不是单纯下载器，也不是普通摘要器。
 
-它的目标是尽快、稳定、低摩擦地生成中文内容报告：先讲清视频主要内容、信息密度、证据质量和补看入口，再用你的统一兴趣画像判断“可能喜欢”或“暂时无法判断”。WatchTrace 只采集行为样本，个人话题兴趣必须由 WatchBefore 批量分析样本内容后进入 30% 评分。
+它的目标是尽快、稳定、低摩擦地生成中文内容报告：先讲清视频主要内容、信息密度、证据质量和补看入口，再用你的统一兴趣画像判断“可能喜欢”或“暂时无法判断”。个人话题兴趣占总分 30%，来自 WatchTrace 记录的观看行为和视频本身的主题。
 
 支持输入：
 
@@ -37,21 +37,15 @@ python3 scripts/watchbefore.py \
   --source-url "<video_url>"
 ```
 
-画像缺失、损坏或 schema 错误时，WatchBefore 会在进入视频 pipeline 前直接停止。`--preference-profile` 仍可显式替换为另一份合法画像。系统只记录 profile 的路径、schema 和 hash，不会把观看历史明文发给 review 模型。只有 WatchBefore 批量分析样本后由本地 Qwen 生成的统一兴趣领域会进入 `话题兴趣` 30% 分数；观看时长和观看量作为匹配证据，不输出“正向 / 负向 / 稍后再看”主题，也不会按作者推断偏好。
+正式 CLI 要求 `watchbefore.profile.v3` 画像。画像缺失、损坏或版本不符时，在进入视频 pipeline 前停止。可用 `--preference-profile` 指定另一份有效画像。
 
-默认单视频模板规则以 [最新模板规范](templates/WATCHBEFORE_TEMPLATE_RULES.md)（2026-11-02 用户确认）为准。保留顶部主菜单和可见评分；左侧原摘要位置显示一段式“视频总结”，右侧评分 banner 与左侧等高，分数、评价标签和一句“省流”在上方紧凑排列。正文“视频到底讲了什么？”用 2 到 5 个具体节点概括内容，节点后归纳“视频主旨”；正文“值得补看”保留，四类参考项在补充内容中按需展开。生产 renderer 已于 2026-11-02 接入该版式，并以 7 条真实列表报告核验结构、来源覆盖率、顺序和入口文件；验收范围见最新模板规范。画像判断、历史观看依据、完整时间线及纠偏反馈继续遵守既有内容与证据约束。
+默认单视频首屏显示视频总览、内容价值总分、评价标签和一句省流。补看说明在「报告信息与边界」内展开，正文按视频内容组织阅读节点。长播客提供覆盖全片的阶段拆分。
 
-把历史观看事实升级为统一兴趣画像的命令：
+本机服务会在 `events.jsonl` 更新后增量写入 `seth.yaml`。已配对的 WatchTrace 自 B 站播放器记录实际播放秒数和完成比例。手动迁移或重建画像时可在项目目录执行：
 
 ```bash
-cd "/Users/apple/Documents/New project/watchbrief_v6"
-python3 scripts/preferences/build_content_profile.py \
-  --events ~/.watchbrief/preferences/events.jsonl \
-  --reports "/path/to/watchbefore/reports/**/*.json" \
-  --output ~/.watchbrief/preferences/seth.yaml
+python3 scripts/preferences/build_content_profile.py
 ```
-
-兴趣证据使用所有实际观看秒数大于 0、且已有字幕或音频转写内容报告的历史视频；稍后再看记录不参与。领域和内容形态按累计观看秒数优先、观看记录数量次优先排序；输出统一兴趣领域、细分关注点、匹配关键词、内容形态与可审计的观看时长指标，不包含正向、负向或稍后再看主题。
 
 兼容入口仍可用：
 

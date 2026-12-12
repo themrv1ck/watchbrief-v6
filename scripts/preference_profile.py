@@ -1,252 +1,151 @@
 #!/usr/bin/env python3
-"""Load a unified WatchBefore interest profile and match report topics."""
+"""Load the WatchTrace profile and match original video titles and transcripts."""
 
 from __future__ import annotations
 
+import datetime as dt
 import hashlib
 import json
-import re
+import math
 from pathlib import Path
 from typing import Any
 
+try:
+    from .preferences.interest_topics import classify_topics, clean_domains, keyword_match, qwen_options, source_excerpt
+    from .preferences.watch_events import event_time
+    from .scoring import round_score
+except ImportError:  # pragma: no cover - direct script execution
+    from preferences.interest_topics import classify_topics, clean_domains, keyword_match, qwen_options, source_excerpt
+    from preferences.watch_events import event_time
+    from scoring import round_score
 
-PROFILE_SCHEMA_VERSION = "watchbefore.profile.v2"
-PERSONAL_RELEVANCE_BASIS = "watchtrace_bilibili_profile"
+PROFILE_SCHEMA_VERSION = "watchbefore.profile.v3"
+PERSONAL_RELEVANCE_BASIS = "watchtrace_events"
 NEUTRAL_TOPIC_INTEREST_SCORE = 5.0
-CONFIDENCE_TOPIC_SCORES = {
-    "high": 8.5,
-    "medium": 7.5,
-    "low": 6.5,
-}
+MAX_TOPIC_INTEREST_SCORE = 8.5
+WATCH_HALF_LIFE_DAYS = 90
+INTEREST_SCORE_SCALE_HOURS = 6
+MIN_DOMAIN_VIDEOS = 3
 
 
-def _clean_string(value: Any) -> str:
-    return " ".join(str(value or "").split()).strip()
-
-
-def _clean_string_list(value: Any) -> list[str]:
-    if not isinstance(value, list):
-        return []
-    return [text for item in value if (text := _clean_string(item))]
-
-
-def _coerce_domains(value: Any) -> list[dict[str, Any]]:
-    if not isinstance(value, list):
-        return []
-    domains: list[dict[str, Any]] = []
-    for item in value:
-        if not isinstance(item, dict):
-            continue
-        name = _clean_string(item.get("name"))
-        subtopics = _clean_string_list(item.get("subtopics"))
-        keywords = _clean_string_list(item.get("keywords"))
-        confidence = _clean_string(item.get("confidence"))
-        if not name or not subtopics or not keywords or confidence not in CONFIDENCE_TOPIC_SCORES:
-            continue
-        domains.append(
-            {
-                "name": name,
-                "description": _clean_string(item.get("description")),
-                "subtopics": subtopics,
-                "keywords": keywords,
-                "confidence": confidence,
-                "evidence_count": int(item.get("evidence_count") or 0),
-                "evidence_ids": _clean_string_list(item.get("evidence_ids")),
-                "watched_seconds": int(item.get("watched_seconds") or 0),
-                "watched_hours": float(item.get("watched_hours") or 0),
-                "watch_count": int(item.get("watch_count") or 0),
-                "watch_time_share": float(item.get("watch_time_share") or 0),
-            }
-        )
-    return domains
-
-
-def _coerce_content_preferences(value: Any) -> list[dict[str, Any]]:
-    if not isinstance(value, list):
-        return []
-    preferences: list[dict[str, Any]] = []
-    for item in value:
-        if not isinstance(item, dict):
-            continue
-        name = _clean_string(item.get("name"))
-        confidence = _clean_string(item.get("confidence"))
-        if not name or confidence not in CONFIDENCE_TOPIC_SCORES:
-            continue
-        preferences.append(
-            {
-                "name": name,
-                "description": _clean_string(item.get("description")),
-                "confidence": confidence,
-                "evidence_count": int(item.get("evidence_count") or 0),
-                "evidence_ids": _clean_string_list(item.get("evidence_ids")),
-                "watched_seconds": int(item.get("watched_seconds") or 0),
-                "watched_hours": float(item.get("watched_hours") or 0),
-                "watch_count": int(item.get("watch_count") or 0),
-                "watch_time_share": float(item.get("watch_time_share") or 0),
-            }
-        )
-    return preferences
-
-
-def _coerce_interest_profile(value: Any) -> dict[str, Any]:
-    raw = value if isinstance(value, dict) else {}
-    return {
-        "status": _clean_string(raw.get("status")),
-        "basis": _clean_string(raw.get("basis")),
-        "summary": _clean_string(raw.get("summary")),
-        "domains": _coerce_domains(raw.get("domains")),
-        "content_preferences": _coerce_content_preferences(raw.get("content_preferences")),
-        "note": _clean_string(raw.get("note")),
-    }
+def topic_interest_for_weighted_seconds(seconds: float) -> float:
+    hours = max(0.0, seconds) / 3600
+    fraction = hours / (hours + INTEREST_SCORE_SCALE_HOURS)
+    return round_score(NEUTRAL_TOPIC_INTEREST_SCORE + (MAX_TOPIC_INTEREST_SCORE - NEUTRAL_TOPIC_INTEREST_SCORE) * fraction)
 
 
 def load_preference_profile(profile_path: Path) -> dict[str, Any]:
     path = profile_path.expanduser()
-    if not path.exists():
-        raise FileNotFoundError(f"preference profile not found: {path}")
     if not path.is_file():
-        raise ValueError(f"preference profile is not a file: {path}")
-    content = path.read_text(encoding="utf-8")
+        raise FileNotFoundError(f"preference profile not found: {path}")
+    content = path.read_bytes()
     try:
         parsed = json.loads(content)
-    except json.JSONDecodeError as exc:
-        raise ValueError(
-            "preference profile must use the canonical watchbefore.profile.v2 JSON/YAML encoding"
-        ) from exc
+    except (UnicodeError, json.JSONDecodeError) as exc:
+        raise ValueError(f"preference profile must use the canonical {PROFILE_SCHEMA_VERSION} JSON/YAML encoding") from exc
     if not isinstance(parsed, dict):
         raise ValueError("preference profile must be an object")
-    schema_version = _clean_string(parsed.get("schema_version"))
-    if schema_version != PROFILE_SCHEMA_VERSION:
-        raise ValueError(
-            f"unsupported preference profile schema: {schema_version or '<missing>'}; "
-            f"expected {PROFILE_SCHEMA_VERSION}"
-        )
+    if parsed.get("schema_version") != PROFILE_SCHEMA_VERSION:
+        raise ValueError(f"unsupported preference profile schema: {parsed.get('schema_version') or '<missing>'}; expected {PROFILE_SCHEMA_VERSION}")
+    raw = parsed.get("interest_profile")
+    domains = clean_domains(raw.get("domains")) if isinstance(raw, dict) else []
+    if (
+        parsed.get("source") != PERSONAL_RELEVANCE_BASIS or not event_time(parsed.get("scored_at"))
+        or not domains or raw.get("status") != "ready" or len(domains) != len(raw["domains"])
+    ):
+        raise ValueError(f"preference profile has no verified viewing domains: {path}")
+    for domain in domains:
+        watched = domain.get("weighted_watch_seconds")
+        count = domain.get("video_count")
+        if (
+            type(watched) not in (float, int) or not math.isfinite(watched) or watched < 0
+            or type(count) is not int or count < MIN_DOMAIN_VIDEOS
+            or domain.get("topic_interest_score") != topic_interest_for_weighted_seconds(watched)
+        ):
+            raise ValueError(f"invalid viewing evidence for preference domain: {domain['name']}")
     return {
         "path": str(path),
-        "schema_version": schema_version,
-        "sha256": hashlib.sha256(content.encode("utf-8")).hexdigest(),
-        "bytes": len(content.encode("utf-8")),
-        "behavior_summary": (
-            parsed.get("behavior_summary") if isinstance(parsed.get("behavior_summary"), dict) else {}
-        ),
-        "interest_profile": _coerce_interest_profile(parsed.get("interest_profile")),
+        "schema_version": PROFILE_SCHEMA_VERSION,
+        "sha256": hashlib.sha256(content).hexdigest(),
+        "bytes": len(content),
+        "scored_at": parsed["scored_at"],
+        "behavior_summary": parsed.get("behavior_summary", {}),
+        "interest_profile": {"status": "ready", "domains": domains},
     }
 
 
-def normalize_topic(value: Any) -> str:
-    return re.sub(r"\s+", "", str(value or "").strip()).casefold()
+def build_personal_relevance(
+    video: dict[str, Any],
+    profile: dict[str, Any],
+    *,
+    transcript: Any = None,
+    qwen_api_base: str | None = None,
+    qwen_model: str | None = None,
+    qwen_timeout: int = 12,
+    now: dt.datetime | None = None,
+) -> dict[str, Any]:
+    interest = profile.get("interest_profile", {})
+    domains = clean_domains(interest.get("domains"))
+    title = " ".join(str(video.get("title") or "").split())
+    excerpt = source_excerpt(transcript)
+    method = "none"
+    score = NEUTRAL_TOPIC_INTEREST_SCORE
 
-
-def topic_terms_from_value(value: Any) -> list[str]:
-    if isinstance(value, list):
-        raw_items = [str(item) for item in value]
-    else:
-        raw_items = re.split(r"[/／|,，、;；>\n]+", str(value or ""))
-    terms: list[str] = []
-    seen: set[str] = set()
-    for item in raw_items:
-        text = " ".join(str(item or "").split()).strip()
-        key = normalize_topic(text)
-        if text and key and key not in seen:
-            terms.append(text)
-            seen.add(key)
-    return terms
-
-
-def _topic_term_matches(profile_topic: str, report_term: str) -> bool:
-    """Match topic phrases while keeping short Latin tokens on word boundaries."""
-    profile_key = normalize_topic(profile_topic)
-    report_key = normalize_topic(report_term)
-    if not profile_key or not report_key:
-        return False
-    if profile_key == report_key:
-        return True
-    if re.fullmatch(r"[a-z0-9]+", profile_key):
-        return bool(re.search(rf"(?<![a-z0-9]){re.escape(profile_key)}(?![a-z0-9])", report_key))
-    return profile_key in report_key or report_key in profile_key
-
-
-def _matched_domain_terms(domain: dict[str, Any], report_terms: list[str]) -> list[str]:
-    candidates = [
-        str(domain.get("name") or ""),
-        *domain.get("keywords", []),
-        *domain.get("subtopics", []),
-    ]
-    matches: list[str] = []
-    for candidate in candidates:
-        if candidate and any(_topic_term_matches(candidate, report_term) for report_term in report_terms):
-            matches.append(candidate)
-    return list(dict.fromkeys(matches))
-
-
-def _domain_history_summary(domain: dict[str, Any]) -> str:
-    watched_hours = float(domain.get("watched_hours") or 0)
-    watch_count = int(domain.get("watch_count") or 0)
-    watch_time_share = max(0.0, float(domain.get("watch_time_share") or 0))
-    return (
-        f"历史观看 {watched_hours:.2f} 小时、{watch_count} 条，"
-        f"占已分析观看时长 {watch_time_share * 100:.2f}%"
-    )
-
-
-def build_personal_relevance(report_payload: dict[str, Any], profile: dict[str, Any]) -> dict[str, Any]:
-    interest_profile = _coerce_interest_profile(profile.get("interest_profile"))
-    report_terms = topic_terms_from_value(report_payload.get("topic"))
-    profile_status = str(interest_profile.get("status") or "").strip()
-    domains = interest_profile.get("domains", [])
-
-    matches: list[tuple[dict[str, Any], list[str]]] = []
-    for domain in domains:
-        terms = _matched_domain_terms(domain, report_terms)
-        if terms:
-            matches.append((domain, terms))
-
-    if profile_status != "ready" or not domains:
+    if interest.get("status") != "ready" or not domains:
         status = "insufficient_profile"
-        match_level = "insufficient_interest_profile"
-        topic_interest_score = NEUTRAL_TOPIC_INTEREST_SCORE
-        summary = "画像判断：暂时无法判断是否喜欢。当前画像缺少基于历史观看内容生成的统一兴趣领域。"
-        evidence = ["没有使用作者、标题或稍后再看记录猜测兴趣。"]
-    elif matches:
-        status = "matched"
-        match_level = "interest_domain_match"
-        matches.sort(
-            key=lambda item: (
-                CONFIDENCE_TOPIC_SCORES.get(str(item[0].get("confidence")), 0),
-                int(item[0].get("watched_seconds") or 0),
-                int(item[0].get("watch_count") or 0),
-                int(item[0].get("evidence_count") or 0),
-            ),
-            reverse=True,
-        )
-        topic_interest_score = max(
-            CONFIDENCE_TOPIC_SCORES[str(domain["confidence"])] for domain, _terms in matches
-        )
-        names = [str(domain["name"]) for domain, _terms in matches[:3]]
-        primary_domain = matches[0][0]
-        summary = (
-            f"画像判断：可能喜欢。当前内容命中你的兴趣领域：{'、'.join(names)}；"
-            f"其中「{primary_domain['name']}」{_domain_history_summary(primary_domain)}。"
-        )
-        evidence = [
-            f"{domain['name']}：{'、'.join(terms[:3])}；{_domain_history_summary(domain)}"
-            for domain, terms in matches[:6]
-        ]
+        level = "insufficient_interest_profile"
+        summary = "观看记录尚未积累出可用的兴趣领域。"
+        evidence = ["当前没有足够的观看行为证据。"]
     else:
-        status = "no_match"
-        match_level = "no_interest_domain_match"
-        topic_interest_score = NEUTRAL_TOPIC_INTEREST_SCORE
-        summary = "画像判断：暂时无法判断是否喜欢。当前内容没有命中已确认的兴趣领域。"
-        evidence = ["未命中兴趣领域名称或其细分关注点。"]
+        try:
+            from .analyzer.local_extract import LocalQwenError
+        except ImportError:  # pragma: no cover - direct script execution
+            from analyzer.local_extract import LocalQwenError
+
+        semantic_evidence = "本地 Qwen 没有找到明确匹配"
+        index = 0
+        if title or excerpt:
+            try:
+                options = qwen_options(qwen_api_base, qwen_model)
+                index = classify_topics([{"title": title, "excerpt": excerpt}], domains, options, qwen_timeout)[0]
+            except (LocalQwenError, ValueError) as exc:
+                semantic_evidence = f"本地 Qwen 匹配未成功（{getattr(exc, 'reason_code', 'invalid_match')}）"
+        if index:
+            method = "local_qwen"
+            evidence = [f"本地 Qwen 根据{'标题和原始转写' if excerpt else '原始标题'}匹配到该领域。"]
+        else:
+            index, terms = keyword_match(title, excerpt, domains)
+            method = "keyword" if index else "none"
+            evidence = [
+                f"{semantic_evidence}，关键词命中{'、'.join(terms[:3])}。"
+                if index else f"{semantic_evidence}，也没有命中领域关键词。"
+            ]
+
+        if index:
+            domain = domains[index - 1]
+            status = "matched"
+            level = "interest_domain_match"
+            scored_at = event_time(profile.get("scored_at"))
+            current = now or dt.datetime.now(dt.timezone.utc)
+            days = max(0.0, (current - scored_at).total_seconds() / 86400) if scored_at else 0.0
+            weight = float(domain["weighted_watch_seconds"]) * 2 ** (-days / WATCH_HALF_LIFE_DAYS)
+            score = topic_interest_for_weighted_seconds(weight)
+            summary = f"话题命中「{domain['name']}」，该领域有 {domain['video_count']} 部符合条件的历史观看视频。"
+            evidence.append(f"该领域累计观看 {domain['watched_seconds'] / 3600:.2f} 小时，折算为 {weight / 3600:.2f} 加权小时。")
+        else:
+            status = "no_match"
+            level = "no_interest_domain_match"
+            summary = "当前视频未命中观看画像中的兴趣领域，话题兴趣按中性分计算。"
 
     return {
         "status": status,
         "basis": PERSONAL_RELEVANCE_BASIS,
-        "match_level": match_level,
-        "topic_interest_score": topic_interest_score,
+        "match_level": level,
+        "match_method": method,
+        "topic_interest_score": score,
         "summary": summary,
-        "evidence": evidence[:6],
-        "caveat": "兴趣画像只来自真实历史观看事实与 WatchBefore 内容报告；不使用作者级推断，也不替你做最终观看决定。",
-        "profile_schema_version": str(profile.get("schema_version") or PROFILE_SCHEMA_VERSION),
+        "evidence": evidence,
+        "caveat": "画像基于实际观看记录和视频主题，排除稍后再看和作者级推断。",
+        "profile_schema_version": PROFILE_SCHEMA_VERSION,
         "profile_sha256": str(profile.get("sha256") or ""),
     }

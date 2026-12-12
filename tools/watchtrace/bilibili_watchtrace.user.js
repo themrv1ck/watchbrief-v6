@@ -1,22 +1,32 @@
 // ==UserScript==
 // @name         WatchTrace Bilibili Exporter
 // @namespace    https://watchbrief.local/watchtrace
-// @version      0.1.0
-// @description  Export Bilibili watch history and watch-later behavior for WatchBefore.
+// @version      0.2.1
+// @description  Record real Bilibili viewing for WatchBefore and export history.
 // @match        https://www.bilibili.com/*
 // @match        https://space.bilibili.com/*
 // @match        https://t.bilibili.com/*
 // @grant        GM_download
 // @grant        GM_setClipboard
 // @grant        GM_xmlhttpRequest
+// @grant        GM_getValue
+// @grant        GM_setValue
+// @grant        GM_listValues
+// @grant        GM_deleteValue
+// @grant        GM_registerMenuCommand
 // @connect      api.bilibili.com
+// @connect      127.0.0.1
 // @run-at       document-idle
 // ==/UserScript==
 
 (function initWatchTrace(globalObject) {
   "use strict";
 
-  const SCHEMA_VERSION = "watchbefore.event.v1";
+  const SCHEMA_VERSION = "watchbefore.event.v2";
+  const PLAYBACK_ENDPOINT = "http://127.0.0.1:17862/watchtrace/events";
+  const PAIRING_ENDPOINT = "http://127.0.0.1:17862/watchtrace/pair";
+  const TOKEN_KEY = "watchbefore.local.token";
+  const PENDING_PREFIX = "watchbefore.playback.";
   const HISTORY_ENDPOINT = "https://api.bilibili.com/x/web-interface/history/cursor";
   const WATCH_LATER_ENDPOINT = "https://api.bilibili.com/x/v2/history/toview";
   const MAX_HISTORY_PAGES = 10;
@@ -135,19 +145,25 @@
     const url = canonicalVideoUrl(item.uri || item.url || (bvid ? `https://www.bilibili.com/video/${bvid}` : ""));
     const durationSeconds = parseDurationToSeconds(item.duration || item.page_duration || item.total_duration);
     const watchedSeconds = source === "watch_later" ? 0 : secondsFromProgress(item.progress, durationSeconds);
+    const videoId = bvidFromUrl(url) || bvid;
+    const viewedAt = toNumber(item.view_at);
     const normalized = {
       schema_version: SCHEMA_VERSION,
       platform: "bilibili",
       url,
-      bvid: bvid || bvidFromUrl(url),
+      video_id: videoId,
+      bvid: videoId,
       title: cleanText(item.title || item.long_title || item.name),
-      author: cleanText(item.author_name || item.author || item.owner?.name || item.upper?.name),
+      channel: cleanText(item.author_name || item.author || item.owner?.name || item.upper?.name),
       duration_seconds: durationSeconds,
       watched_seconds: watchedSeconds,
       watch_ratio: source === "watch_later" ? 0 : watchRatio(watchedSeconds, durationSeconds),
       source,
       observed_at: observedAt,
     };
+    if (source === "history" && viewedAt > 0 && viewedAt < 1e12) {
+      normalized.watched_at = new Date(viewedAt * 1000).toISOString();
+    }
     return isUsableEvent(normalized) ? normalized : null;
   }
 
@@ -160,8 +176,9 @@
       platform: "bilibili",
       url: canonicalVideoUrl(raw.url),
       bvid: raw.bvid || bvidFromUrl(raw.url),
+      video_id: raw.bvid || bvidFromUrl(raw.url),
       title: cleanText(raw.title),
-      author: cleanText(raw.author),
+      channel: cleanText(raw.author),
       duration_seconds: durationSeconds,
       watched_seconds: watchedSeconds,
       watch_ratio: source === "watch_later" ? 0 : progress.watch_ratio,
@@ -395,10 +412,161 @@
     });
   }
 
+  function playbackDelta(previous, current, rate) {
+    if (!previous || current.seeking) return 0;
+    const elapsed = (current.time - previous.time) / 1000;
+    const progress = current.position - previous.position;
+    if (elapsed <= 0 || progress <= 0 || progress > elapsed * rate + 0.35) return 0;
+    return Math.min(elapsed, progress / rate);
+  }
+
+  function playedRatio(played, duration) {
+    let covered = 0;
+    for (let i = 0; i < played.length; i += 1) {
+      covered += Math.max(0, played.end(i) - played.start(i));
+    }
+    return watchRatio(covered, duration);
+  }
+
+  function installPlaybackCapture() {
+    if (typeof GM_getValue !== "function" || typeof GM_registerMenuCommand !== "function") return;
+    const doc = globalObject.document;
+    const players = new Map();
+    const inFlight = new Set();
+
+    function sendPending(key) {
+      const token = GM_getValue(TOKEN_KEY, "");
+      const record = GM_getValue(key);
+      if (!token || !record || inFlight.has(key)) return;
+      inFlight.add(key);
+      const finish = () => inFlight.delete(key);
+      GM_xmlhttpRequest({
+        method: "POST",
+        url: PLAYBACK_ENDPOINT,
+        anonymous: true,
+        timeout: 5000,
+        headers: { "Content-Type": "application/json", "X-WatchTrace-Token": token },
+        data: record,
+        onload(response) {
+          finish();
+          if (response.status === 204) {
+            if (GM_getValue(key) === record) GM_deleteValue(key);
+            else sendPending(key);
+          }
+        },
+        onerror: finish,
+        ontimeout: finish,
+        onabort: finish,
+      });
+    }
+
+    function retryPending() {
+      if (!GM_getValue(TOKEN_KEY, "")) return;
+      GM_listValues().filter((key) => key.startsWith(PENDING_PREFIX)).forEach(sendPending);
+    }
+
+    function queue(state, done) {
+      if (!GM_getValue(TOKEN_KEY, "") || state.watched <= state.sent || !Number.isFinite(state.duration)) return;
+      const seconds = Math.min(state.duration, Math.floor(state.watched));
+      if (seconds <= state.sent) return;
+      if (!done && seconds - state.sent < 5) return;
+      const key = PENDING_PREFIX + state.id;
+      const record = {
+        schema_version: SCHEMA_VERSION,
+        source: "history",
+        platform: "bilibili",
+        event_id: state.id,
+        video_id: state.videoId,
+        title: state.title,
+        channel: state.channel,
+        duration_seconds: state.duration,
+        watched_seconds: seconds,
+        watch_ratio: state.ratio,
+        watched_at: new Date().toISOString(),
+      };
+      GM_setValue(key, JSON.stringify(record));
+      state.sent = seconds;
+      sendPending(key);
+    }
+
+    function handlePlayback(event) {
+      if (!GM_getValue(TOKEN_KEY, "")) return;
+      const video = event.target;
+      if (!(video instanceof globalObject.HTMLVideoElement)) return;
+      if (!video.closest("#bilibili-player, .bpx-player-container")) return;
+      const route = globalObject.location.pathname.match(/^\/video\/((?:BV[A-Za-z0-9]{10}|av[0-9]+))(?:\/|$)/);
+      const old = players.get(video);
+      if (old && (!route || old.videoId !== route[1] || event.type === "emptied")) {
+        queue(old, true);
+        players.delete(video);
+      }
+      if (!route || event.type === "emptied") return;
+      const clock = { time: globalObject.performance.now(), position: video.currentTime, seeking: video.seeking };
+      let state = players.get(video);
+      if (!state) {
+        const title = cleanText(doc.querySelector("h1")?.textContent || doc.title);
+        if (!title) return;
+        state = {
+          id: globalObject.crypto.randomUUID(),
+          videoId: route[1],
+          title,
+          channel: cleanText(doc.querySelector(".up-name")?.textContent),
+          watched: 0,
+          sent: 0,
+          previous: null,
+          playing: !video.paused,
+        };
+        players.set(video, state);
+      }
+      if (event.type === "seeking" || event.type === "seeked" || event.type === "play") state.previous = null;
+      if (state.playing) state.watched += playbackDelta(state.previous, clock, Math.max(0.1, video.playbackRate));
+      state.previous = clock;
+      state.duration = video.duration;
+      state.ratio = playedRatio(video.played, video.duration);
+      state.playing = !video.paused && !video.ended;
+      if (event.type === "pause" || event.type === "ended") {
+        queue(state, true);
+      } else if (event.type === "timeupdate" && state.watched - state.sent >= 60) {
+        queue(state, false);
+      }
+    }
+
+    GM_registerMenuCommand("连接 WatchBefore 自动画像", () => {
+      GM_xmlhttpRequest({
+        method: "GET",
+        url: PAIRING_ENDPOINT,
+        anonymous: true,
+        timeout: 5000,
+        headers: { "X-WatchTrace-Pair": "1" },
+        onload(response) {
+          if (response.status !== 200) {
+            globalObject.alert("请先在 Mac 上开启 WatchBefore 配对窗口。");
+            return;
+          }
+          GM_setValue(TOKEN_KEY, JSON.parse(response.responseText).token);
+          retryPending();
+          globalObject.alert("WatchBefore 自动画像已连接。");
+        },
+        onerror() { globalObject.alert("未连接到 Mac 上的 WatchBefore 服务。"); },
+        ontimeout() { globalObject.alert("WatchBefore 配对请求超时。"); },
+      });
+    });
+    ["play", "timeupdate", "pause", "seeking", "seeked", "ended", "emptied"].forEach(
+      (name) => doc.addEventListener(name, handlePlayback, true)
+    );
+    globalObject.addEventListener("pagehide", () => {
+      for (const state of players.values()) queue(state, true);
+    });
+    globalObject.setInterval(retryPending, 15_000);
+    retryPending();
+  }
+
   const api = {
     SCHEMA_VERSION,
     HISTORY_ENDPOINT,
     WATCH_LATER_ENDPOINT,
+    playbackDelta,
+    playedRatio,
     parseDurationToSeconds,
     parseProgressFromText,
     normalizeApiItem,
@@ -417,5 +585,6 @@
   } else {
     globalObject.WatchTrace = api;
     ensurePanel();
+    installPlaybackCapture();
   }
 })(typeof unsafeWindow !== "undefined" ? unsafeWindow : typeof window !== "undefined" ? window : globalThis);

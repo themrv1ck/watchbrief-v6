@@ -19,37 +19,7 @@ class CliTest(unittest.TestCase):
     def setUp(self) -> None:
         self.default_profile_temp = tempfile.TemporaryDirectory()
         self.default_profile_path = Path(self.default_profile_temp.name) / "seth.yaml"
-        self.default_profile_path.write_text(
-            json.dumps(
-                {
-                    "schema_version": "watchbefore.profile.v2",
-                    "behavior_summary": {},
-                    "interest_profile": {
-                        "status": "ready",
-                        "basis": "watchbefore_reports_and_history_engagement",
-                        "summary": "测试画像",
-                        "domains": [
-                            {
-                                "name": "测试领域",
-                                "description": "测试领域",
-                                "subtopics": ["测试主题"],
-                                "keywords": ["测试主题"],
-                                "confidence": "high",
-                                "evidence_count": 3,
-                                "evidence_ids": ["r001", "r002", "r003"],
-                                "watched_seconds": 3600,
-                                "watched_hours": 1.0,
-                                "watch_count": 3,
-                                "watch_time_share": 1.0,
-                            }
-                        ],
-                        "content_preferences": [],
-                    },
-                },
-                ensure_ascii=False,
-            ),
-            encoding="utf-8",
-        )
+        self.default_profile_path.write_text(json.dumps(self.profile_payload(), ensure_ascii=False), encoding="utf-8")
         self.default_profile_patch = mock.patch.object(
             cli,
             "DEFAULT_PREFERENCE_PROFILE",
@@ -303,20 +273,33 @@ class CliTest(unittest.TestCase):
 
         self.assertEqual(deps.media_url_refresh_browser, "arc")
 
+    @staticmethod
+    def profile_payload() -> dict:
+        return {
+            "schema_version": "watchbefore.profile.v3",
+            "source": "watchtrace_events",
+            "scored_at": "2026-12-11T00:00:00+08:00",
+            "behavior_summary": {},
+            "interest_profile": {
+                "status": "ready",
+                "domains": [{
+                    "name": "测试领域",
+                    "description": "测试领域",
+                    "keywords": ["测试主题"],
+                    "video_count": 3,
+                    "watch_count": 3,
+                    "watched_seconds": 21600,
+                    "weighted_watch_seconds": 21600,
+                    "topic_interest_score": 6.8,
+                }],
+            },
+        }
+
     def test_preference_profile_passes_metadata_to_pipeline_review_options(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
             profile_path = root / "seth.yaml"
-            profile_text = json.dumps({
-                "schema_version": "watchbefore.profile.v2",
-                "behavior_summary": {},
-                "interest_profile": {
-                    "status": "insufficient_content_analysis",
-                    "domains": [],
-                    "content_preferences": [],
-                    "secret_sample": "should-not-enter-request",
-                },
-            }, ensure_ascii=False)
+            profile_text = json.dumps(self.profile_payload(), ensure_ascii=False)
             profile_path.write_text(profile_text, encoding="utf-8")
             mock_review = self.write_mock_review(root)
             argv = [
@@ -337,7 +320,7 @@ class CliTest(unittest.TestCase):
 
             profile_meta = process.call_args.kwargs["deps"].review_options["preference_profile"]
             self.assertEqual(profile_meta["path"], str(profile_path))
-            self.assertEqual(profile_meta["schema_version"], "watchbefore.profile.v2")
+            self.assertEqual(profile_meta["schema_version"], "watchbefore.profile.v3")
             self.assertEqual(profile_meta["sha256"], hashlib.sha256(profile_text.encode("utf-8")).hexdigest())
             self.assertEqual(profile_meta["bytes"], len(profile_text.encode("utf-8")))
 

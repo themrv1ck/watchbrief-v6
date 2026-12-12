@@ -11,9 +11,9 @@ from pathlib import Path
 from typing import Any
 
 try:
-    from scripts.preferences.build_content_profile import (
+    from scripts.preferences.watch_events import load_events
+    from scripts.preferences.history_sample_sources import (
         history_observations_by_url,
-        load_events,
         load_report_paths,
         load_reports,
         url_key,
@@ -22,9 +22,9 @@ except ModuleNotFoundError:
     ROOT = Path(__file__).resolve().parents[2]
     if str(ROOT) not in sys.path:
         sys.path.insert(0, str(ROOT))
-    from scripts.preferences.build_content_profile import (
+    from scripts.preferences.watch_events import load_events
+    from scripts.preferences.history_sample_sources import (
         history_observations_by_url,
-        load_events,
         load_report_paths,
         load_reports,
         url_key,

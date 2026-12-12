@@ -24,12 +24,15 @@ class WatchTraceExporterTest(unittest.TestCase):
                 "duration": 1800,
                 "progress": 900,
                 "history": {"bvid": "BV1abc123456"},
+                "view_at": 1767225600,
             },
             source="history",
             observed_at="2026-06-14T20:30:00+0800",
         )
 
-        self.assertEqual(event["schema_version"], "watchbefore.event.v1")
+        self.assertEqual(event["schema_version"], "watchbefore.event.v2")
+        self.assertEqual(event["watched_at"], "2026-01-01T00:00:00+00:00")
+        self.assertEqual(event["video_id"], event["bvid"])
         self.assertEqual(event["url"], "https://www.bilibili.com/video/BV1abc123456")
         self.assertEqual(event["bvid"], "BV1abc123456")
         self.assertEqual(event["duration_seconds"], 1800)
@@ -91,7 +94,7 @@ class WatchTraceExporterTest(unittest.TestCase):
             summary_path = base / "summary.json"
             bucket_dir = base / "buckets"
 
-            exporter.write_jsonl(events_path, events)
+            exporter.store_events(events_path, events)
             exporter.write_urls(urls_path, events)
             bucket_paths = exporter.write_bucket_urls(bucket_dir, events)
             summary = exporter.write_summary(summary_path, events=events, added_count=2, browser="arc", errors=[])
